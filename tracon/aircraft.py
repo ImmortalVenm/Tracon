@@ -71,6 +71,8 @@ class Aircraft:
         self.via_top = None
         self.route_min_alt = 0.0      # SIDs: fly runway heading until this altitude
         self.assigned_spd = None
+        self.db_off = None            # data-block pixel offset set by dragging (None = auto)
+        self.db_key = None            # data-block keypad position set with DB1-9
         self.landed = False
         self.missed = False
         self.conflict_with = set()

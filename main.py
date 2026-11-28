@@ -15,13 +15,14 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+from tracon import __version__, paths         # noqa: E402
 from tracon.airspace import Airspace          # noqa: E402
 from tracon.feeds import make_feed            # noqa: E402
 from tracon.sim import Sim                    # noqa: E402
 from tracon.weather import Weather            # noqa: E402
 
-CONFIG_PATH = os.path.join(HERE, "config.json")
-SCORES_PATH = os.path.join(os.path.expanduser("~"), ".tracon2026", "scores.json")
+CONFIG_PATH = paths.CONFIG_PATH
+SCORES_PATH = paths.SCORES_PATH
 MODES = ["classic", "live-seed", "live-watch"]
 SOURCES = ["none", "sbs", "dump1090", "airplanes.live", "adsb.lol", "adsb.fi", "fr24"]
 DEFAULTS = {
@@ -30,7 +31,7 @@ DEFAULTS = {
     "fr24_token": "", "airspace": "airspaces/central_coast.json", "display": "classic",
     "live_overlay": True, "fill_with_sim": True, "real_weather": True,
     "fallback_wind": [290, 10], "sound": True, "voice": False, "window": [1600, 960],
-    "map_detail": 1, "chart_backdrop": False, "sectional": "Los Angeles",
+    "map_detail": 1, "chart_backdrop": False, "sectional": "Los Angeles", "show_howto": True,
 }
 
 
@@ -47,6 +48,7 @@ def load_config():
 
 def save_config(cfg):
     try:
+        os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2)
     except OSError:
@@ -71,10 +73,7 @@ def save_score(sim):
 
 
 def build(cfg, audio=None):
-    path = cfg["airspace"]
-    if not os.path.isabs(path):
-        path = os.path.join(HERE, path)
-    sp = Airspace(path)
+    sp = Airspace(paths.resolve_airspace(cfg["airspace"]))
     fw = cfg.get("fallback_wind") or [None, 0]
     sp.set_wind({"*": (fw[0], fw[1])})
     wx = None
@@ -111,7 +110,7 @@ def apply_weather(sim, wx, ui=None):
 def faa_update(cfg, cifp_path=None, center=None, radius=None, name=None, progress=print):
     """Download the current FAA CIFP and build a real-data version of the airspace."""
     from tracon.faa_update import build as faa_build
-    src = cfg["airspace"] if os.path.isabs(cfg["airspace"]) else os.path.join(HERE, cfg["airspace"])
+    src = paths.resolve_airspace(cfg["airspace"])
     base = {}
     try:
         with open(src, "r", encoding="utf-8") as f:
@@ -122,14 +121,14 @@ def faa_update(cfg, cifp_path=None, center=None, radius=None, name=None, progres
     radius = radius or base.get("radius_nm") or 55
     name = name or base.get("name", "TRACON").replace(" (FAA)", "")
     slug = "".join(c.lower() if c.isalnum() else "_" for c in name).strip("_")
-    out = os.path.join(HERE, "airspaces", f"{slug}_faa.json")
+    out = os.path.join(paths.WRITE_AIRSPACES, f"{slug}_faa.json")
     doc = faa_build(out, center, radius, name + " (FAA)", cifp_path=cifp_path, progress=progress,
                     ceiling=base.get("ceiling_ft", 17000))
     if base.get("coastline") and not doc.get("coastline"):
         doc["coastline"] = base["coastline"]
         with open(out, "w", encoding="utf-8") as f:
             json.dump(doc, f, indent=1)
-    cfg["airspace"] = os.path.relpath(out, HERE)
+    cfg["airspace"] = os.path.join("airspaces", os.path.basename(out))
     save_config(cfg)
     return out
 
@@ -138,6 +137,9 @@ def chart_update(cfg, name=None, chart_file=None, progress=print):
     """Download an FAA sectional and re-project it under the scope (needs rasterio)."""
     import subprocess
     from tracon import charts
+    if not charts.available() and paths.FROZEN:
+        raise RuntimeError("The chart add-on (rasterio) is missing from this build - rebuild the installer "
+                           "with build_windows_installer.bat, which includes it.")
     if not charts.available():
         progress("Installing the optional chart packages (rasterio, numpy)... one time only")
         r = subprocess.run([sys.executable, "-m", "pip", "install", "rasterio"], capture_output=True, text=True)
@@ -145,7 +147,7 @@ def chart_update(cfg, name=None, chart_file=None, progress=print):
             raise RuntimeError("pip install rasterio failed: " + (r.stderr or r.stdout)[-200:])
         import importlib
         importlib.invalidate_caches()
-    src = cfg["airspace"] if os.path.isabs(cfg["airspace"]) else os.path.join(HERE, cfg["airspace"])
+    src = paths.resolve_airspace(cfg["airspace"])
     with open(src, "r", encoding="utf-8") as f:
         base = json.load(f)
     center, radius = tuple(base["center"]), float(base.get("radius_nm", 50))
@@ -207,12 +209,19 @@ def menu(cfg):
                     cfg["display"] = "modern" if cfg["display"] == "classic" else "classic"
                 elif k == pygame.K_w:
                     cfg["real_weather"] = not cfg["real_weather"]
+                elif k == pygame.K_g:
+                    from tracon import howto
+                    if not howto.run(cfg, save_config):
+                        return False
+                elif k == pygame.K_o:
+                    cfg["show_howto"] = not cfg.get("show_howto", True)
+                    save_config(cfg)
                 elif k == pygame.K_v:
                     from tracon.charts import SECTIONALS
                     i = SECTIONALS.index(cfg["sectional"]) if cfg["sectional"] in SECTIONALS else -1
                     cfg["sectional"] = SECTIONALS[(i + 1) % len(SECTIONALS)]
                 elif k == pygame.K_a:
-                    files = sorted(fn for fn in os.listdir(os.path.join(HERE, "airspaces")) if fn.endswith(".json"))
+                    files = paths.list_airspaces()
                     cur = os.path.basename(cfg["airspace"])
                     i = files.index(cur) if cur in files else -1
                     cfg["airspace"] = os.path.join("airspaces", files[(i + 1) % len(files)])
@@ -256,7 +265,7 @@ def menu(cfg):
         s = big.render("T R A C O N   2 0 2 6", True, green)
         scr.blit(s, s.get_rect(midtop=(w // 2, y)))
         y += 70
-        s = sm.render("approach control radar simulator  -  inspired by TRACON (Wesson International, 1988)", True, dim)
+        s = sm.render(f"v{__version__}  -  approach control radar simulator  -  inspired by TRACON (Wesson International, 1988)", True, dim)
         scr.blit(s, s.get_rect(midtop=(w // 2, y)))
         y += 40
         src_note = {"none": "simulated traffic only", "sbs": f"your SDR via dump1090 SBS port {cfg['sbs_port']}",
@@ -280,6 +289,8 @@ def menu(cfg):
             ("U      UPDATE FAA DATA", "", "download current FAA CIFP: real fixes, SIDs, STARs, approaches"),
             ("V      SECTIONAL", cfg["sectional"][:16], "which FAA VFR chart covers your airspace"),
             ("C      GET CHART", "", "download + fit that sectional under the scope (F9 in game)"),
+            ("G / O  HOW-TO GUIDE", "AT START " + ("ON" if cfg.get("show_howto", True) else "OFF"),
+             "G = open the guide now,  O = show it at start on/off"),
         ]
         for key, val, note in rows:
             scr.blit(f.render(f"{key:<18} {val:<16}", True, green), (w // 2 - 420, y))
@@ -299,8 +310,13 @@ def run(cfg, show_menu=True):
     from tracon.ui import UI
     pygame.init()
     pygame.display.set_mode(tuple(cfg.get("window", [1600, 960])), pygame.RESIZABLE)
-    pygame.display.set_caption("TRACON 2026")
+    pygame.display.set_caption(f"TRACON 2026  v{__version__}")
     pygame.key.start_text_input()
+    if show_menu and cfg.get("show_howto", True):
+        from tracon import howto
+        if not howto.run(cfg, save_config):
+            pygame.quit()
+            return
     if show_menu and not menu(cfg):
         pygame.quit()
         return
