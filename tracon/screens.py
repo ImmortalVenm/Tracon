@@ -5,8 +5,10 @@ import os
 import pygame
 
 from . import paths
+from . import style as S
 
-GREEN, DIM, BG, HI, WARN = (90, 255, 120), (0, 150, 60), (0, 8, 0), (220, 255, 220), (255, 220, 0)
+GREEN, DIM, BG, HI, WARN = S.TEXT, S.MUTED, S.BG, S.ACCENT, S.WARN
+ROW_HI, FIELD = (22, 33, 46), S.FIELD
 
 PRESETS = [
     ("central_coast.json", "CENTRAL COAST", "Santa Maria, San Luis Obispo, Santa Barbara  (home sector)"),
@@ -36,15 +38,15 @@ SETUP_ROWS = [
 
 
 def _fonts():
-    name = pygame.font.match_font("consolas,dejavusansmono,liberationmono,couriernew,monospace")
-    mk = (lambda n: pygame.font.Font(name, n)) if name else (lambda n: pygame.font.Font(None, n + 6))
-    return mk(36), mk(20), mk(15)
+    return S.font(32, 700), S.font(16, 400, mono=True), S.font(13)
 
 
 def _title(scr, big, sm, title, sub):
     w = scr.get_width()
     s = big.render(title, True, GREEN)
-    scr.blit(s, s.get_rect(midtop=(w // 2, 40)))
+    r = s.get_rect(midtop=(w // 2 + 20, 38))
+    S.logo(scr, (r.x - 26, r.centery), 15)
+    scr.blit(s, r)
     s = sm.render(sub, True, DIM)
     scr.blit(s, s.get_rect(midtop=(w // 2, 92)))
 
@@ -112,8 +114,7 @@ def airport_picker(cfg):
         x = max(40, w // 2 - 470)
         y = 130
         box = pygame.Rect(x, y, 940, 34)
-        pygame.draw.rect(scr, (0, 30, 10), box)
-        pygame.draw.rect(scr, GREEN, box, 1)
+        S.rrect(scr, box, FIELD, S.ACCENT, 9)
         scr.blit(f.render(f"SEARCH: {query}_", True, HI), (x + 10, y + 5))
         y += 50
         current = os.path.basename(cfg.get("airspace", ""))
@@ -128,7 +129,7 @@ def airport_picker(cfg):
                 break
             col = HI if i == sel else GREEN
             if i == sel:
-                pygame.draw.rect(scr, (0, 40, 14), (x - 6, y - 2, 950, 28))
+                S.rrect(scr, pygame.Rect(x - 8, y - 3, 954, 30), ROW_HI, S.ACCENT, 7)
             mark = "*" if kind == "file" and key == current else " "
             scr.blit(f.render(f"{mark} {label:<30}", True, col), (x, y))
             scr.blit(sm.render(note[:58], True, DIM), (x + 430, y + 4))
@@ -146,8 +147,11 @@ def setup_screen(cfg):
     sel = 0
     fw = cfg.get("fallback_wind") or [300, 10]
     vals = dict(cfg)
-    vals.setdefault("traffic_count", 12)
-    vals.setdefault("traffic_minutes", 30)
+    if vals.get("traffic_count") is None:                 # automatic: the level's number
+        from .sim import LEVELS
+        vals["traffic_count"] = LEVELS.get(int(cfg.get("level", 2)), LEVELS[2])[2]
+    if vals.get("traffic_minutes") is None:
+        vals["traffic_minutes"] = 30
     vals["wind_dir"], vals["wind_spd"] = int(fw[0] or 0) // 30 * 30, int(fw[1] or 0) // 5 * 5
     while True:
         for ev in pygame.event.get():
@@ -179,7 +183,7 @@ def setup_screen(cfg):
             vs = ("ON" if v else "OFF") if isinstance(v, bool) else str(v).upper()
             col = HI if i == sel else GREEN
             if i == sel:
-                pygame.draw.rect(scr, (0, 40, 14), (x - 6, y - 4, 950, 32))
+                S.rrect(scr, pygame.Rect(x - 8, y - 5, 954, 34), ROW_HI, S.ACCENT, 7)
             scr.blit(f.render(f"{label:<24} < {vs:^10} >", True, col), (x, y))
             scr.blit(sm.render(note, True, DIM), (x + 470, y + 4))
             y += 40

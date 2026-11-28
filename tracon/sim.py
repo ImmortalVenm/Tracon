@@ -141,6 +141,7 @@ class Sim:
 
     # ------------------------------------------------------------------ traffic schedule (classic)
     def _build_schedule(self, n, minutes):
+        self.total_traffic = getattr(self, "total_traffic", 0) + n
         times = sorted(self.rng.uniform(8, max(60.0, minutes * 60.0)) for _ in range(n))
         for t in times:
             r = self.rng.random()

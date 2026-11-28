@@ -1,35 +1,26 @@
-"""pygame front end: radar scope, flight strips, message log, command line."""
+"""pygame front end, TRACON 2026 look: top bar, layer rail, radar scope, strips panel, command bar."""
 import math
 import time
 from datetime import datetime, timezone
 
 import pygame
 
+from . import commands, radio
+from . import style as S
 from .aircraft import INCOMING, OWNED, HANDED, WAITING
-from .geo import bearing, move
+from .geo import bearing, dist, move
 
-PANEL_W = 420
-BLOCK_W, BLOCK_H = 96, 42
+TOP_H, RAIL_W, PANEL_W, CMD_H = 56, 60, 380, 76
+SEL_H = 196                                  # selected-aircraft section at the bottom of the panel
+BLOCK_W, BLOCK_H = 112, 46
 # Data-block positions by numeric-keypad direction (7 8 9 / 4 5 6 / 1 2 3), like a real STARS scope.
-KEYPAD = {9: (16, -38), 6: (20, -21), 3: (16, 10), 8: (-48, -62), 2: (-48, 18),
-          7: (-112, -38), 4: (-116, -21), 1: (-112, 10)}
+KEYPAD = {9: (18, -42), 6: (22, -23), 3: (18, 12), 8: (-56, -66), 2: (-56, 20),
+          7: (-130, -42), 4: (-134, -23), 1: (-130, 12)}
 AUTO_ORDER = (9, 3, 7, 1, 6, 4, 8, 2)
-CMD_H = 64
-
-THEMES = {
-    "classic": dict(bg=(0, 8, 0), ring=(0, 55, 20), map=(0, 110, 40), coast=(0, 70, 30),
-                    rwy=(120, 255, 140), text=(90, 255, 120), dim=(0, 150, 60), own=(120, 255, 140),
-                    handed=(0, 140, 60), incoming=(220, 255, 220), live=(255, 176, 0),
-                    warn=(255, 255, 0), alarm=(255, 60, 40), panel=(0, 18, 6), sweep=(0, 255, 90),
-                    sel=(255, 255, 255), cmd=(0, 30, 10)),
-    "modern": dict(bg=(6, 10, 18), ring=(30, 40, 55), map=(90, 110, 140), coast=(50, 65, 85),
-                   rwy=(220, 230, 240), text=(220, 230, 240), dim=(120, 135, 160), own=(255, 255, 255),
-                   handed=(120, 160, 200), incoming=(0, 220, 255), live=(255, 176, 0),
-                   warn=(255, 220, 0), alarm=(255, 70, 70), panel=(14, 20, 32), sweep=(0, 0, 0),
-                   sel=(0, 255, 140), cmd=(20, 28, 44)),
-}
-LOGCOL = {"green": "text", "yellow": "warn", "red": "alarm", "cyan": "incoming", "white": "own", "grey": "dim",
-          "amber": "live"}
+LOGCOL = {"green": S.TEXT2, "yellow": S.WARN, "red": S.ALARM_TXT, "cyan": S.ACCENT, "white": S.TEXT,
+          "grey": S.FAINT, "amber": S.LIVE}
+LAYERS = [("rings", "Range rings"), ("fixes", "All fixes"), ("airways", "Airways"), ("airspace", "Airspace"),
+          ("chart", "Chart backdrop (F9)"), ("live", "Live traffic (F3)"), ("weather", "Weather")]
 
 HELP = """COMMANDS  (type, then ENTER - callsign optional if an aircraft is selected)
   H270 / L270 / R270   heading (shortest / turn left / turn right)
@@ -44,21 +35,21 @@ HELP = """COMMANDS  (type, then ENTER - callsign optional if an aircraft is sele
   DB1-DB9   move the data block (keypad layout: 7 8 9 / 4 5 6 / 1 2 3),  DB5 = auto
   Combine: AAL123 ACC H250 D60 S210
 
-MOUSE   left-click target/strip = select   right-click target = accept handoff
+MOUSE   click target/strip = select   right-click target = accept   buttons on the strips work too
         drag a data block = move it (busy traffic)   F10 = put all blocks back to auto
         CTRL+click map = vector selected aircraft toward that point
         SHIFT+click fix = direct to that fix     wheel = zoom    right-drag = pan
 KEYS    TAB next aircraft   UP/DOWN command history   ESC clear
-        F1 help  F2 classic/modern scope  F3 live overlay  F4 map detail  F9 chart  F5 pause
-        F6/F7 slower/faster  F8 sound  HOME reset view  F11 fullscreen  F12 menu
+        F1 help  F3 live traffic  F4 map detail  F9 chart  F5 pause  F6/F7 slower/faster
+        F8 sound  HOME reset view  F11 fullscreen  F12 menu
 
-RULES   Keep 3 NM or 1000 FT between aircraft (2.5 NM on the same final).
+RULES   Keep 3 NM or 1,000 FT between aircraft (2.5 NM on the same final).
   CLASSIC (the 1990 manual): ARRIVALS - descend to the final approach fix altitude (SMX30F 019 on the
         scope), turn within 30 deg of the final course, then APP: that hands it to the tower.
         Off by >200 ft or >30 deg = missed approach.  DEPARTURES wait until you release them (ENTER).
         HAND OFF to Center within 5 NM of the exit fix, at the strip's altitude/speed (e.g. COAST 120/280).
         Every command costs 10, every minute of delay 20, each sweep in conflict 1,000.
-  RELAXED: APP to clear the approach, HO to the tower once established (LOC).        F1 to close"""
+  RELAXED: APP to clear the approach, HO to the tower once established (LOC).        F1 or ESC to close"""
 
 
 class UI:
@@ -66,13 +57,9 @@ class UI:
         self.sim = sim
         self.cfg = cfg
         self.audio = audio
-        flags = pygame.RESIZABLE
-        self.screen = pygame.display.set_mode(tuple(cfg.get("window", [1600, 960])), flags)
+        self.screen = pygame.display.set_mode(tuple(cfg.get("window", [1600, 960])), pygame.RESIZABLE)
         from . import __version__
         pygame.display.set_caption(f"TRACON 2026 v{__version__} - " + sim.airspace.name)
-        self.theme_name = cfg.get("display", "classic")
-        self.t = THEMES[self.theme_name]
-        self.font_cache = {}
         self.text = ""
         self.history, self.hist_i = [], 0
         self.speed = 1
@@ -84,14 +71,19 @@ class UI:
         self.drag = None
         self.block_drag = None            # (aircraft, mouse_start, offset_start, moved)
         self.block_rects = []
-        self.sweep = 0.0
-        self.last_sweep = 0.0
         self.strip_rects = []
+        self.buttons = []                 # (rect, callback) rebuilt every frame
+        self.tab = "strips"
+        self.strip_scroll = 0
         self.fullscreen = False
-        self.detail = int(cfg.get("map_detail", 1))     # 0 basic, 1 +airways/airspace, 2 +all fixes
-        self.chart = None                                  # optional FAA sectional backdrop (F9)
-        self.chart_on = bool(cfg.get("chart_backdrop", False))
+        self.radar_t = 0.0                # history dots are sampled at radar rate (4.8 s)
+        self.detail = int(cfg.get("map_detail", 1))
+        self.layers = {"rings": True, "fixes": self.detail >= 2, "airways": self.detail >= 1,
+                       "airspace": self.detail >= 1, "chart": bool(cfg.get("chart_backdrop", False)),
+                       "weather": True}
+        self.chart = None                 # optional FAA sectional backdrop (F9)
         self._chart_cache = (None, None)
+        self.wx_line = ""
         try:
             from .charts import load_backdrop
             m = load_backdrop(sim.airspace.center)
@@ -102,25 +94,15 @@ class UI:
         pygame.key.start_text_input()
         pygame.key.set_repeat(350, 35)
 
-    # ----------------------------------------------------------------- utils
-    def font(self, size, bold=False):
-        k = (size, bold)
-        if k not in self.font_cache:
-            name = pygame.font.match_font("consolas,dejavusansmono,liberationmono,couriernew,monospace")
-            f = pygame.font.Font(name, size) if name else pygame.font.Font(None, size + 4)
-            f.set_bold(bold)
-            self.font_cache[k] = f
-        return self.font_cache[k]
+    # compatibility for code that still reads these
+    @property
+    def chart_on(self):
+        return self.layers["chart"] and self.chart is not None
 
-    def blit(self, txt, pos, col, size=15, bold=False, anchor="topleft"):
-        s = self.font(size, bold).render(txt, True, col)
-        r = s.get_rect(**{anchor: pos})
-        self.screen.blit(s, r)
-        return r
-
+    # ----------------------------------------------------------------- geometry
     def scope_rect(self):
         w, h = self.screen.get_size()
-        return pygame.Rect(0, 0, max(200, w - PANEL_W), max(200, h - CMD_H))
+        return pygame.Rect(RAIL_W, TOP_H, max(200, w - RAIL_W - PANEL_W), max(200, h - TOP_H - CMD_H))
 
     def scale(self):
         r = self.scope_rect()
@@ -135,6 +117,54 @@ class UI:
         r = self.scope_rect()
         s = self.scale()
         return ((px - r.centerx) / s + self.pan[0], -(py - r.centery) / s + self.pan[1])
+
+    def blit(self, txt, pos, col, size=13, bold=False, anchor="topleft", mono=False):
+        return S.text(self.screen, txt, pos, col, size, 600 if bold else 400, mono, anchor)
+
+    # ----------------------------------------------------------------- actions
+    def send(self, cmd):
+        self.sim.command(cmd)
+
+    def toggle_pause(self):
+        sim = self.sim
+        if self.paused:
+            self.paused = False
+        elif sim.S["pause"] and not sim.free_pause and not sim.over and sim.mode != "live-watch":
+            if time.time() - getattr(self, "_pause_warn", 0) < 3:
+                sim.pause_penalty()
+                self.paused = True
+            else:
+                self._pause_warn = time.time()
+                sim.say(f"Classic rules: pausing costs {sim.S['pause']:,} points (as in the original). "
+                        f"Press pause again within 3 s to pause anyway, or slow time down.", "yellow")
+        else:
+            self.paused = True
+
+    def toggle_layer(self, name):
+        sim = self.sim
+        if name == "live":
+            sim.show_live_overlay = not sim.show_live_overlay
+            if not sim.show_live_overlay:
+                for a in sim.aircraft:
+                    if a.live and sim.mode != "live-watch":
+                        a.state = "DONE"
+            sim.say(f"live traffic {'ON' if sim.show_live_overlay else 'OFF'}", "cyan")
+            return
+        if name == "chart" and self.chart is None:
+            sim.say("no chart backdrop yet - press C in the menu to download one", "yellow")
+            return
+        self.layers[name] = not self.layers[name]
+        if name == "chart":
+            self.cfg["chart_backdrop"] = self.layers["chart"]
+
+    def layer_on(self, name):
+        return self.sim.show_live_overlay if name == "live" else (self.chart_on if name == "chart" else self.layers[name])
+
+    def prefill(self, verb):
+        sel = self.sim.selected
+        if sel is None:
+            return
+        self.text = f"{sel.callsign} {verb}"
 
     # ----------------------------------------------------------------- events
     def handle(self, ev):
@@ -172,42 +202,21 @@ class UI:
                 self.cycle()
             elif k == pygame.K_F1:
                 self.show_help = not self.show_help
-            elif k == pygame.K_F2:
-                self.theme_name = "modern" if self.theme_name == "classic" else "classic"
-                self.t = THEMES[self.theme_name]
             elif k == pygame.K_F3:
-                sim.show_live_overlay = not sim.show_live_overlay
-                if not sim.show_live_overlay:
-                    for a in sim.aircraft:
-                        if a.live and sim.mode != "live-watch":
-                            a.state = "DONE"
-                sim.say(f"live overlay {'ON' if sim.show_live_overlay else 'OFF'}", "cyan")
+                self.toggle_layer("live")
             elif k == pygame.K_F4:
                 self.detail = (self.detail + 1) % 3
+                self.layers["airways"] = self.layers["airspace"] = self.detail >= 1
+                self.layers["fixes"] = self.detail >= 2
                 sim.say(["map: basic", "map: + airways & airspace", "map: + all fixes"][self.detail], "cyan")
             elif k == pygame.K_F9:
-                if self.chart is None:
-                    sim.say("no chart backdrop yet - press C in the menu to download one", "yellow")
-                else:
-                    self.chart_on = not self.chart_on
-                    self.cfg["chart_backdrop"] = self.chart_on
+                self.toggle_layer("chart")
             elif k == pygame.K_F10:
                 for a in sim.aircraft:
                     a.db_off = a.db_key = None
                 sim.say("data blocks: automatic placement", "cyan")
             elif k in (pygame.K_F5, pygame.K_PAUSE):
-                if self.paused:
-                    self.paused = False
-                elif sim.S["pause"] and not sim.free_pause and not sim.over and sim.mode != "live-watch":
-                    if time.time() - getattr(self, "_pause_warn", 0) < 3:
-                        sim.pause_penalty()
-                        self.paused = True
-                    else:
-                        self._pause_warn = time.time()
-                        sim.say(f"Classic rules: pausing costs {sim.S['pause']:,} points (as in the original). "
-                                f"Press F5 again within 3 s to pause anyway, or slow time with F6.", "yellow")
-                else:
-                    self.paused = True
+                self.toggle_pause()
             elif k == pygame.K_F6:
                 self.speed = max(1, self.speed // 2)
             elif k == pygame.K_F7:
@@ -237,8 +246,14 @@ class UI:
                 after = self.to_nm(mx, my)
                 self.pan[0] += before[0] - after[0]
                 self.pan[1] += before[1] - after[1]
+            elif mx > self.screen.get_width() - PANEL_W:
+                self.strip_scroll = max(0, self.strip_scroll - ev.y * 40)
         elif ev.type == pygame.MOUSEBUTTONDOWN:
             if ev.button == 1:
+                for rect, cb in reversed(self.buttons):
+                    if rect.collidepoint(ev.pos):
+                        cb()
+                        return
                 hit = self.pick_block(ev.pos)
                 if hit is not None:                      # grab a data block to move it
                     a, rect, off = hit
@@ -264,7 +279,7 @@ class UI:
             a, (sx, sy), (ox, oy), moved = self.block_drag
             dx, dy = ev.pos[0] - sx, ev.pos[1] - sy
             if moved or abs(dx) + abs(dy) > 3:
-                a.db_off = (max(-200, min(200, ox + dx)), max(-150, min(150, oy + dy)))
+                a.db_off = (max(-220, min(220, ox + dx)), max(-160, min(160, oy + dy)))
                 a.db_key = None
                 self.block_drag = (a, (sx, sy), (ox, oy), True)
         elif ev.type == pygame.MOUSEMOTION and self.drag:
@@ -286,6 +301,8 @@ class UI:
     def pick(self, pos, radius=22):
         best, bd = None, radius
         for a in self.sim.aircraft:
+            if a.state == WAITING:
+                continue
             px, py = self.to_px(a.disp_x, a.disp_y)
             d = math.hypot(px - pos[0], py - pos[1])
             if d < bd:
@@ -325,6 +342,19 @@ class UI:
                 return a, rect, off
         return None
 
+    def pick_fix(self, pos):
+        best, bd = None, 20
+        seen = set()
+        for f in self.sim.airspace.fixes.values():
+            if id(f) in seen:
+                continue
+            seen.add(id(f))
+            px, py = self.to_px(f.x, f.y)
+            d = math.hypot(px - pos[0], py - pos[1])
+            if d < bd:
+                best, bd = f, d
+        return best
+
     def _block_offsets(self, drawn):
         """Manual positions first (dragged or DBn), then auto positions avoid them."""
         out, placed = {}, []
@@ -343,7 +373,6 @@ class UI:
             for k in AUTO_ORDER:
                 cx, cy = KEYPAD[k]
                 r = pygame.Rect(px + cx, py + cy, BLOCK_W, BLOCK_H)
-                # also keep clear of other aircraft symbols
                 if r.collidelist(placed) < 0 and not any(r.collidepoint(qx, qy) for b, qx, qy in drawn if b is not a):
                     best = (cx, cy)
                     break
@@ -351,64 +380,187 @@ class UI:
             placed.append(pygame.Rect(px + best[0], py + best[1], BLOCK_W, BLOCK_H))
         return out
 
-    def pick_fix(self, pos):
-        best, bd = None, 20
-        seen = set()
-        for f in self.sim.airspace.fixes.values():
-            if id(f) in seen:
-                continue
-            seen.add(id(f))
-            px, py = self.to_px(f.x, f.y)
-            d = math.hypot(px - pos[0], py - pos[1])
-            if d < bd:
-                best, bd = f, d
-        return best
-
     # ----------------------------------------------------------------- frame
     def tick_sweep(self, real_dt):
-        """Classic ASR sweep: 4.8 s per revolution. Targets repaint as it passes."""
-        prev = self.sweep
-        self.sweep = (self.sweep + real_dt * 360.0 / 4.8) % 360.0
+        """Targets move smoothly; the history trail is sampled at radar rate (one dot per 4.8 s)."""
+        if not self.paused:
+            self.radar_t += real_dt * self.speed
+        sample = self.radar_t >= 4.8
+        if sample:
+            self.radar_t = 0.0
         for a in self.sim.aircraft:
-            if self.theme_name != "classic":
-                a.disp_x, a.disp_y, a.disp_alt, a.disp_spd = a.x, a.y, a.alt, a.spd
-                continue
-            b = bearing(0, 0, a.x, a.y)
-            passed = (prev <= b < self.sweep) if prev <= self.sweep else (b >= prev or b < self.sweep)
-            if passed or not getattr(a, "_painted", False):
-                if getattr(a, "_painted", False):
-                    a.history.appendleft((a.disp_x, a.disp_y))
-                a.disp_x, a.disp_y, a.disp_alt, a.disp_spd = a.x, a.y, a.alt, a.spd
-                a._painted = True
+            if sample and getattr(a, "_painted", False):
+                a.history.appendleft((a.disp_x, a.disp_y))
+            a.disp_x, a.disp_y, a.disp_alt, a.disp_spd = a.x, a.y, a.alt, a.spd
+            a._painted = True
 
     def draw(self):
-        t = self.t
         scr = self.screen
-        scr.fill(t["bg"])
+        scr.fill(S.BG)
+        self.buttons = []
         r = self.scope_rect()
+        scr.blit(S.radial_bg(r.size), r.topleft)
         scr.set_clip(r)
         self.draw_map()
         self.draw_weather()
-        if self.theme_name == "classic":
-            self.draw_sweep()
         self.draw_traffic()
-        self.draw_lesson()
+        self.draw_scope_overlays()
         scr.set_clip(None)
+        self.draw_top()
+        self.draw_rail()
         self.draw_panel()
         self.draw_cmd()
         if self.show_help:
             self.draw_help()
         if self.sim.over:
             self.draw_over()
-        if self.paused:
-            self.blit("PAUSED (F5)", (r.centerx, 30), t["warn"], 28, True, "midtop")
 
+    # ----------------------------------------------------------------- top bar
+    def draw_top(self):
+        scr, sim = self.screen, self.sim
+        w, _ = scr.get_size()
+        pygame.draw.rect(scr, S.BAR, (0, 0, w, TOP_H))
+        pygame.draw.line(scr, S.LINE, (0, TOP_H - 1), (w, TOP_H - 1))
+        S.logo(scr, (29, TOP_H // 2), 12)
+        S.text(scr, "TRACON 2026", (50, 11), S.TEXT, 15, 700)
+        srcd = sim.airspace.raw.get("source") or {}
+        src = (f"FAA cycle {srcd['cifp_cycle']}" if isinstance(srcd, dict) and srcd.get("cifp_cycle")
+               else "built-in data")
+        S.text(scr, S.fit(f"{sim.airspace.name} · {src}", 216, 11), (50, 31), S.MUTED, 11)
+        x = 276
+        pygame.draw.line(scr, S.CARD_LINE, (x, 14), (x, TOP_H - 14))
+        x += 16
+        if sim.mode != "live-watch":
+            r = S.text(scr, f"{sim.score:,}", (x, TOP_H // 2), S.TEXT, 22, 600, True, "midleft")
+            x = r.right + 8
+            rank = sim.rank()
+            good = sim.score >= 0
+            pill = pygame.Rect(x, TOP_H // 2 - 10, S.width(rank, 11, 700) + 14, 20)
+            S.rrect(scr, pill, S.GOOD if good else S.ALARM, None, 5)
+            S.text(scr, rank, pill.center, S.BG, 11, 700, anchor="center")
+            x = pill.right + 14
+            st = sim.stats
+            errs = st["sep_errors"] + st["handoff_errors"] + st["go_arounds"] + st["exits_bad"]
+            for lab, val, col in (("Landed", st["landed"], S.TEXT), ("Departed", st["departed"], S.TEXT),
+                                  ("Errors", errs, S.ALARM_TXT if errs else S.TEXT)):
+                r = S.text(scr, lab, (x, TOP_H // 2), S.MUTED, 12, anchor="midleft")
+                r = S.text(scr, str(val), (r.right + 4, TOP_H // 2), col, 12, 700, anchor="midleft")
+                x = r.right + 12
+        # right side, built right to left
+        rx = w - 16
+        speeds = [("pause", None)] + [(f"{n}×", n) for n in (1, 2, 4, 8)]
+        bw = 34
+        box = pygame.Rect(rx - bw * len(speeds) - 4, TOP_H // 2 - 15, bw * len(speeds) + 4, 30)
+        S.rrect(scr, box, S.CHIP, S.CHIP_LINE, 8)
+        for i, (lab, n) in enumerate(speeds):
+            b = pygame.Rect(box.x + 2 + i * bw, box.y + 2, bw, 26)
+            on = (n is None and self.paused) or (n == self.speed and not self.paused)
+            if on:
+                S.rrect(scr, b, S.ACCENT, None, 6)
+            col = S.ACCENT_DK if on else S.TEXT2
+            if n is None:
+                S.icon(scr, "play" if self.paused else "pause", b.center, col, 16)
+                self.buttons.append((b, self.toggle_pause))
+            else:
+                S.text(scr, lab, b.center, col, 12, 700 if on else 600, anchor="center")
+                self.buttons.append((b, lambda n=n: self._set_speed(n)))
+        rx = box.x - 10
+        main = sim.airspace.raw.get("main_airport") or sim.airspace.airports[0].id
+        ap = sim.airspace.airport(main) or sim.airspace.airports[0]
+        wd, wsp = getattr(sim, "wind", (None, 0))
+        wtxt = "CALM" if not wsp else (f"VRB/{int(wsp)}" if wd is None else f"{int(wd):03d}/{int(wsp)}")
+        label = f"{ap.id[1:] if len(ap.id) == 4 and ap.id[0] == 'K' else ap.id} {wtxt} · RWY {ap.active.id}"
+        cw = S.width(label, 12, 500, True) + 20
+        S.chip(scr, (rx - cw, TOP_H // 2 - 14), label, mono=True, h=28)
+        rx -= cw + 8
+        nlive = sum(1 for a in sim.aircraft if a.live)
+        if sim.feed is not None:
+            age = time.time() - sim.feed.last_ok if sim.feed.last_ok else None
+            ok = age is not None and age < 20
+            label = f"{sim.feed.name} · {nlive} targets" if ok else f"{sim.feed.name} · {sim.feed.status}"[:34]
+            dot = S.GOOD if ok else S.WARN
+        else:
+            label, dot = "Simulated traffic", S.FAINT
+        cw = S.width(label, 12, 500) + 34
+        S.chip(scr, (rx - cw, TOP_H // 2 - 14), label, h=28, dot=dot)
+        rx -= cw + 16
+        # centre: clock + progress
+        cx_left, cx_right = x + 10, rx
+        if cx_right - cx_left > 260:
+            mid = (cx_left + cx_right) // 2
+            utc = datetime.now(timezone.utc).strftime("%H:%M:%SZ")
+            r = S.text(scr, utc, (mid - 70, TOP_H // 2), S.TEXT, 19, 600, True, "midright")
+            frac, cap = self._progress()
+            bar = pygame.Rect(mid - 56, TOP_H // 2 - 8, 130, 4)
+            S.rrect(scr, bar, S.CARD_LINE, None, 2)
+            S.rrect(scr, pygame.Rect(bar.x, bar.y, int(bar.w * frac), 4), S.ACCENT, None, 2)
+            S.text(scr, cap, (bar.x, bar.bottom + 5), S.MUTED, 11)
+
+    def _set_speed(self, n):
+        self.speed = n
+        if self.paused:
+            self.paused = False
+
+    def _progress(self):
+        sim = self.sim
+        m, s = divmod(int(sim.time), 60)
+        total = getattr(sim, "total_traffic", 0)
+        if sim.classic and sim.mode == "classic" and total:
+            active = sum(1 for a in sim.aircraft if not a.live and a.state != "DONE")
+            done = max(0, total - len(sim.schedule) - active)
+            return done / total, f"{m:02d}:{s:02d} · {done} of {total} handled"
+        if sim.shift > 0 and sim.mode != "live-watch":
+            return min(1.0, sim.time / sim.shift), f"Shift {m:02d}:{s:02d} of {int(sim.shift // 60)}:00"
+        return 0.0, f"Time {m:02d}:{s:02d}"
+
+    # ----------------------------------------------------------------- layer rail
+    def draw_rail(self):
+        scr = self.screen
+        _, h = scr.get_size()
+        pygame.draw.rect(scr, S.BAR, (0, TOP_H, RAIL_W, h - TOP_H - CMD_H))
+        pygame.draw.line(scr, S.LINE, (RAIL_W - 1, TOP_H), (RAIL_W - 1, h - CMD_H))
+        y = TOP_H + 12
+        mouse = pygame.mouse.get_pos()
+        tip = None
+        for name, label in LAYERS:
+            r = pygame.Rect(8, y, 44, 44)
+            on = self.layer_on(name)
+            live = name == "live"
+            if on:
+                S.rrect(scr, r, (42, 32, 16) if live else (20, 34, 49), (90, 68, 32) if live else (36, 67, 90), 10)
+            col = (S.LIVE if live else S.ACCENT) if on else S.MUTED
+            S.icon(scr, name, r.center, col, 20)
+            self.buttons.append((r, lambda n=name: self.toggle_layer(n)))
+            if r.collidepoint(mouse):
+                tip = (label + (" - on" if on else " - off"), r)
+            y += 50
+        y = h - CMD_H - 12 - 44 * 3 - 12
+        for name, cb, label in (("plus", lambda: self._zoom(1.25), "Zoom in"),
+                                ("minus", lambda: self._zoom(1 / 1.25), "Zoom out"),
+                                ("help", lambda: setattr(self, "show_help", not self.show_help), "Commands (F1)")):
+            r = pygame.Rect(8, y, 44, 44)
+            S.icon(scr, name, r.center, S.MUTED, 18)
+            self.buttons.append((r, cb))
+            if r.collidepoint(mouse):
+                tip = (label, r)
+            y += 50
+        if tip:
+            lab, r = tip
+            tw = S.width(lab, 12, 500) + 16
+            tr = pygame.Rect(r.right + 10, r.centery - 13, tw, 26)
+            S.rrect(scr, tr, S.CARD, S.CARD_LINE, 6)
+            S.text(scr, lab, tr.center, S.TEXT2, 12, 500, anchor="center")
+
+    def _zoom(self, f):
+        self.zoom = max(0.4, min(6.0, self.zoom * f))
+
+    # ----------------------------------------------------------------- scope
     def draw_chart(self):
         img, half = self.chart
         r = self.scope_rect()
-        key = (round(self.zoom, 4), round(self.pan[0], 3), round(self.pan[1], 3), r.size, self.theme_name)
+        key = (round(self.zoom, 4), round(self.pan[0], 3), round(self.pan[1], 3), r.size)
         if self._chart_cache[0] != key:
-            x0, y0 = self.to_px(-half, half)                  # chart top-left on screen
+            x0, y0 = self.to_px(-half, half)
             x1, y1 = self.to_px(half, -half)
             sw, sh = img.get_size()
             fx, fy = sw / max(1, x1 - x0), sh / max(1, y1 - y0)
@@ -420,93 +572,266 @@ class UI:
             src = pygame.Rect(int((vx0 - x0) * fx), int((vy0 - y0) * fy),
                               max(1, int((vx1 - vx0) * fx)), max(1, int((vy1 - vy0) * fy))).clip(img.get_rect())
             part = pygame.transform.smoothscale(img.subsurface(src), (vx1 - vx0, vy1 - vy0))
-            tint = (45, 75, 45) if self.theme_name == "classic" else (62, 66, 80)
-            part.fill(tint, special_flags=pygame.BLEND_MULT)
+            part.fill((58, 64, 78), special_flags=pygame.BLEND_MULT)
             self._chart_cache = (key, (part, (vx0, vy0)))
         cached = self._chart_cache[1]
         if cached:
             self.screen.blit(*cached)
 
     def draw_map(self):
-        t, sp, scr = self.t, self.sim.airspace, self.screen
-        if self.chart is not None and self.chart_on:
+        sp, scr, sim = self.sim.airspace, self.screen, self.sim
+        if self.chart_on:
             self.draw_chart()
         s = self.scale()
         c = self.to_px(0, 0)
-        for rng in range(10, int(sp.radius) + 1, 10):
-            pygame.draw.circle(scr, t["ring"], c, int(rng * s), 1)
-        pygame.draw.circle(scr, t["map"], c, int(sp.radius * s), 2)
+        if self.layers["rings"]:
+            for rng in range(10, int(sp.radius) + 1, 10):
+                pygame.draw.circle(scr, S.RING, c, int(rng * s), 1)
+        S.dashed_circle(scr, S.BOUNDARY, c, sp.radius * s, 7, 7, 1)
         if len(sp.coast) > 1:
-            pygame.draw.lines(scr, t["coast"], False, [self.to_px(x, y) for x, y in sp.coast], 1)
-        if self.detail >= 1:
-            for cls, name, pts in sp.classes:                    # Class B/C/D outlines
+            pygame.draw.lines(scr, S.COAST, False, [self.to_px(x, y) for x, y in sp.coast], 2)
+        if self.layers["airspace"]:
+            for cls, name, pts in sp.classes:
                 if len(pts) > 2:
-                    self._dashed_poly([self.to_px(x, y) for x, y in pts], t["coast"], 6 if cls == "D" else 10)
+                    q = [self.to_px(x, y) for x, y in pts]
+                    for a, b in zip(q, q[1:] + q[:1]):
+                        S.dashed_line(scr, S.CLASS_AS, a, b, 7, 5)
+        if self.layers["airways"]:
             for name, pts in sp.airways:
                 if len(pts) > 1:
-                    pygame.draw.lines(scr, t["ring"], False, [self.to_px(x, y) for x, y in pts], 1)
-        if self.detail >= 2:
+                    pygame.draw.lines(scr, S.AIRWAY, False, [self.to_px(x, y) for x, y in pts], 1)
+        if self.layers["fixes"]:
             for f in sp.map_fixes:
                 px, py = self.to_px(f.x, f.y)
-                pygame.draw.polygon(scr, t["ring"], [(px, py - 3), (px - 3, py + 2), (px + 3, py + 2)], 1)
+                pygame.draw.polygon(scr, S.FAINT, [(px, py - 3), (px - 3, py + 2), (px + 3, py + 2)], 1)
                 if self.zoom >= 1.6:
-                    self.blit(f.id, (px + 4, py - 5), t["ring"], 11)
+                    S.text(scr, f.id, (px + 5, py - 6), S.FAINT, 10)
         for ap in sp.airports:
+            closed = ap.id in sim.closed
             for rw in ap.runways:
-                pygame.draw.line(scr, t["rwy"] if rw is ap.active else t["dim"],
+                pygame.draw.line(scr, S.RWY if rw is ap.active else S.FIX,
                                  self.to_px(rw.thr_x, rw.thr_y), self.to_px(rw.end_x, rw.end_y), 3)
             rw = ap.active
-            for i in range(1, 11):                    # dashed extended centreline, 10 NM
-                if i % 2:
-                    continue
-                a0 = math.radians(rw.course + 180)
-                p0 = (rw.thr_x + math.sin(a0) * (i - 1), rw.thr_y + math.cos(a0) * (i - 1))
-                p1 = (rw.thr_x + math.sin(a0) * i, rw.thr_y + math.cos(a0) * i)
-                pygame.draw.line(scr, t["dim"], self.to_px(*p0), self.to_px(*p1), 1)
-            if hasattr(rw, "faf_x"):              # ILS-style funnel to the final approach fix (TRACON II)
+            a0 = math.radians(rw.course + 180)
+            p0 = self.to_px(rw.thr_x, rw.thr_y)
+            p1 = self.to_px(rw.thr_x + math.sin(a0) * 10, rw.thr_y + math.cos(a0) * 10)
+            S.dashed_line(scr, S.ALARM if closed else S.CENTRELINE, p0, p1, 4, 6)
+            if hasattr(rw, "faf_x"):              # final approach fix (TRACON II): funnel + cross
                 fl = move(rw.faf_x, rw.faf_y, rw.course + 90, 1.0)
                 fr = move(rw.faf_x, rw.faf_y, rw.course - 90, 1.0)
-                thr = self.to_px(rw.thr_x, rw.thr_y)
-                col = t["dim"] if ap.id not in self.sim.closed else t["alarm"]
-                pygame.draw.line(scr, col, thr, self.to_px(*fl), 1)
-                pygame.draw.line(scr, col, thr, self.to_px(*fr), 1)
+                col = S.FUNNEL if not closed else S.ALARM_LINE
+                pygame.draw.line(scr, col, p0, self.to_px(*fl), 1)
+                pygame.draw.line(scr, col, p0, self.to_px(*fr), 1)
                 fp = self.to_px(rw.faf_x, rw.faf_y)
-                pygame.draw.line(scr, col, (fp[0] - 4, fp[1]), (fp[0] + 4, fp[1]), 1)
-                pygame.draw.line(scr, col, (fp[0], fp[1] - 4), (fp[0], fp[1] + 4), 1)
-                if self.zoom >= 1.3 or self.detail >= 2:
-                    self.blit(f"{rw.faf_id} {rw.faf_alt // 100:03d}", (fp[0] + 6, fp[1] + 2), col, 11)
+                pygame.draw.line(scr, S.FIX, (fp[0] - 4, fp[1]), (fp[0] + 4, fp[1]), 1)
+                pygame.draw.line(scr, S.FIX, (fp[0], fp[1] - 4), (fp[0], fp[1] + 4), 1)
+                ip = self.to_px(rw.if_x, rw.if_y)
+                pygame.draw.circle(scr, S.FIX, ip, 3, 1)
+                if self._label_approach(ap):
+                    S.text(scr, f"{rw.faf_id} {rw.faf_alt // 100:03d}", (fp[0] + 6, fp[1] + 2), S.FIX_TXT, 10, mono=True)
+                    S.text(scr, rw.if_id, (ip[0] + 6, ip[1] + 2), S.FIX_TXT, 10, mono=True)
             px, py = self.to_px(ap.x, ap.y)
             name = ap.id[1:] if len(ap.id) == 4 and ap.id[0] == "K" else ap.id
-            closed = "  CLOSED" if ap.id in self.sim.closed else ""
-            self.blit(f"{name} {rw.id}{closed}", (px + 8, py + 6), t["alarm"] if closed else t["dim"], 13)
+            if closed:
+                S.text(scr, f"{name} CLOSED", (px + 9, py + 5), S.ALARM_TXT, 12, 600)
+            else:
+                S.text(scr, f"{name} {rw.id}", (px + 9, py + 5), S.TEXT2, 12, 600)
         seen = set()
         for f in sp.fixes.values():
-            if f.kind in ("AIRPORT", "FIX", "ENRT", "EXIT") or id(f) in seen:
+            if f.kind in ("AIRPORT", "FIX", "ENRT", "EXIT", "FAF", "IF") or id(f) in seen:
                 continue
             seen.add(id(f))
             px, py = self.to_px(f.x, f.y)
             if f.kind == "GATE":
-                pts = [(px, py - 6), (px - 5, py + 4), (px + 5, py + 4)]
-                pygame.draw.polygon(scr, t["map"], pts, 1)
-                self.blit(f"{f.id} {f.in_alt // 100:03d}", (px + 7, py - 7), t["dim"], 12)
+                pygame.draw.polygon(scr, S.FAINT, [(px, py - 5), (px - 5, py + 3), (px + 5, py + 3)], 1)
+                S.text(scr, f"{f.id} {f.in_alt // 100:03d}", (px + 8, py - 7), S.FAINT, 11)
             else:
-                pts = [(px + 6 * math.cos(math.radians(a)), py + 6 * math.sin(math.radians(a)))
-                       for a in range(0, 360, 60)]
-                pygame.draw.polygon(scr, t["map"], pts, 1)
-                self.blit(f.id, (px + 8, py - 6), t["dim"], 12)
+                pygame.draw.polygon(scr, S.FIX, [(px, py - 6), (px - 6, py + 4), (px + 6, py + 4)], 1)
+                S.text(scr, f.id, (px + 9, py - 6), S.FIX_TXT, 12, 500)
+
+    def _label_approach(self, ap):
+        """Approach-fix labels: main airport, the selected arrival's airport, or when zoomed / all fixes on."""
+        if self.zoom >= 1.3 or self.layers["fixes"]:
+            return True
+        main = self.sim.airspace.raw.get("main_airport") or self.sim.airspace.airports[0].id
+        sel = self.sim.selected
+        return ap.id == main or (sel is not None and not sel.live and sel.dest is ap and sel.kind == "ARR")
 
     def draw_weather(self):
         sim = self.sim
-        if not sim.storms:
+        if not sim.storms or not self.layers["weather"]:
             return
         s = self.scale()
         surf = pygame.Surface(self.screen.get_size(), pygame.SRCALPHA)
         for st in sim.storms:
             c = self.to_px(st.x, st.y)
-            pygame.draw.circle(surf, (255, 200, 0, 45), c, int(st.r * s))
-            pygame.draw.circle(surf, (255, 90, 40, 70), c, int(st.r * s * 0.55))
-            pygame.draw.circle(surf, (255, 200, 0, 140), c, int(st.r * s), 1)
+            pygame.draw.circle(surf, (245, 165, 36, 40), c, int(st.r * s))
+            pygame.draw.circle(surf, (255, 90, 78, 60), c, int(st.r * s * 0.55))
+            pygame.draw.circle(surf, (245, 165, 36, 150), c, int(st.r * s), 1)
         self.screen.blit(surf, (0, 0))
+
+    def conflict_pairs(self):
+        mine = [a for a in self.sim.aircraft if a.conflict == 2 and a.state != WAITING and not a.live]
+        pairs = []
+        for i, a in enumerate(mine):
+            for b in mine[i + 1:]:
+                d = dist(a.x, a.y, b.x, b.y)
+                if d < 3.0 and abs(a.alt - b.alt) < 1000:
+                    pairs.append((d, a, b))
+        return sorted(pairs, key=lambda p: p[0])
+
+    def draw_traffic(self):
+        scr, sim = self.screen, self.sim
+        now = time.time()
+        show = [a for a in sim.aircraft if a.state != WAITING
+                and not (a.live and not (sim.mode == "live-watch" or sim.show_live_overlay))]
+        drawn = [(a, *self.to_px(a.disp_x, a.disp_y)) for a in show]
+        offsets = self._block_offsets(drawn)
+        self.block_rects = []
+        for d, a, b in self.conflict_pairs():
+            S.dashed_line(scr, S.ALARM, self.to_px(a.disp_x, a.disp_y), self.to_px(b.disp_x, b.disp_y), 3, 3, 2)
+        sel = sim.selected
+        if sel is not None and not sel.live and sel in show:
+            self._draw_intent(sel, *self.to_px(sel.disp_x, sel.disp_y))
+        for a, px, py in drawn:
+            if a.live:
+                col, txt, txt2 = S.LIVE, S.LIVE, S.LIVE_DIM
+            elif a.conflict == 2:
+                col, txt, txt2 = S.ALARM, S.ALARM_TXT, S.ALARM_TXT
+            elif a.conflict == 1:
+                col, txt, txt2 = S.WARN, S.WARN, S.WARN
+            elif a.state == INCOMING:
+                col, txt, txt2 = S.ACCENT, S.ACCENT, (143, 217, 234)
+            elif a.state == HANDED:
+                col, txt, txt2 = S.FIX, S.FIX, S.FAINT
+            else:
+                col, txt, txt2 = S.TEXT, S.TEXT, S.TEXT2
+            # history trail (fading dots)
+            for i, (hx, hy) in enumerate(list(a.history)[:5]):
+                hc = S.blend(S.SCOPE_IN, col, max(0.12, 0.5 - i * 0.1))
+                pygame.draw.circle(scr, hc, self.to_px(hx, hy), max(1, 2 - i // 3))
+            # 1-minute velocity vector
+            hr = math.radians(a.hdg)
+            vlen = a.disp_spd / 60.0 * self.scale()
+            pygame.draw.line(scr, col, (px, py), (px + math.sin(hr) * vlen, py - math.cos(hr) * vlen), 1)
+            # symbol
+            if a.live:
+                pygame.draw.polygon(scr, col, [(px, py - 6), (px + 6, py), (px, py + 6), (px - 6, py)], 2)
+            elif a.state == HANDED:
+                pygame.draw.circle(scr, col, (px, py), 5, 1)
+            else:
+                pygame.draw.circle(scr, col, (px, py), 5)
+            if a.state == INCOMING:
+                ph = (now * 1.2) % 1.0
+                for k in (0.0, 0.5):
+                    rr = 7 + ((ph + k) % 1.0) * 12
+                    pygame.draw.circle(scr, S.blend(S.SCOPE_IN, S.ACCENT, 1 - (ph + k) % 1.0), (px, py), int(rr), 1)
+            if a.conflict == 2 and not a.live:
+                pygame.draw.circle(scr, S.ALARM, (px, py), 16, 1)
+            if a is sel:
+                pygame.draw.circle(scr, S.ACCENT, (px, py), 13, 2)
+            if not sim.tag_visible(a):            # equipment failure: target only
+                continue
+            ox, oy = offsets[a.uid]
+            brect = pygame.Rect(px + ox, py + oy, BLOCK_W, BLOCK_H)
+            self.block_rects.append((brect, a, (ox, oy)))
+            box = brect.inflate(12, 8) if a is sel else brect
+            ax = min(max(px, box.left), box.right)
+            ay = min(max(py, box.top), box.bottom)
+            if not box.collidepoint(px, py):
+                lead = S.ACCENT if a is sel else (S.ALARM if a.conflict == 2 else S.FIX)
+                ang = math.atan2(ay - py, ax - px)
+                pygame.draw.line(scr, lead, (px + math.cos(ang) * 8, py + math.sin(ang) * 8), (ax, ay), 1)
+            if a is sel:
+                S.rrect(scr, box, S.SEL_BG, S.ACCENT, 6)
+            if self.block_drag and self.block_drag[0] is a:
+                S.rrect(scr, brect.inflate(14, 10), None, S.ACCENT, 6)
+            alt = int(round(a.disp_alt / 100.0))
+            arrow = "↑" if a.vs > 100 else "↓" if a.vs < -100 else "="
+            l3col = txt2
+            if a.live:
+                l2 = f"{alt:03d}{arrow} {int(a.disp_spd) // 10:02d}"
+                l3 = f"{(a.actype or '')[:4]} LIVE"
+            else:
+                tgt = int(round(a.tgt_alt / 100.0))
+                l2 = f"{alt:03d}{arrow}{tgt:03d} {int(a.disp_spd) // 10:02d}"
+                where = (a.dest.id[1:] if a.kind == "ARR" and a.dest and len(a.dest.id) == 4 else
+                         a.dest.id if a.kind == "ARR" and a.dest else a.exit_gate.id if a.exit_gate else "")
+                l3 = f"{where} {a.actype}"
+                if a.emer:
+                    l3, l3col = ("MAYDAY " if a.emer["mayday"] else "EMR ") + a.emer["kind"], S.ALARM_TXT
+                elif a.req:
+                    l3, l3col = l3 + " REQ", S.WARN
+                elif a.established:
+                    l3, l3col = f"LOC{a.runway.id} {a.actype}", S.GOOD
+                elif a.runway:
+                    l3 += f" A{a.runway.id}"
+            l1 = a.callsign + (" ◂ HO" if a.state == INCOMING else "")
+            S.text(scr, l1, (brect.x, brect.y), S.TEXT if a is sel else txt, 13, 600, True)
+            S.text(scr, l2, (brect.x, brect.y + 15), S.ACCENT_SOFT if a is sel else txt2, 13, mono=True)
+            S.text(scr, l3, (brect.x, brect.y + 30), (143, 182, 196) if a is sel and l3col is txt2 else l3col,
+                   13, mono=True)
+
+    def _draw_intent(self, a, px, py):
+        scr = self.screen
+        end = None
+        if a.mode == "RTE" and a.route:
+            prev = (px, py)
+            for f in a.route[a.route_i:]:
+                p = self.to_px(f.x, f.y)
+                S.dashed_line(scr, S.ACCENT, prev, p, 2, 5, 2)
+                lab = f.id + (" " + f.alt_text() if f.alt else "") + (f" {f.spd}K" if f.spd else "")
+                S.text(scr, lab, (p[0] + 7, p[1] - 7), S.ACCENT, 11, mono=True)
+                prev = p
+            end = prev
+        elif a.mode in ("DCT", "HOLD") and a.fix:
+            end = self.to_px(a.fix.x, a.fix.y)
+            S.dashed_line(scr, S.ACCENT, (px, py), end, 2, 5, 2)
+        else:
+            hr = math.radians(a.tgt_hdg)
+            L = 8 * self.scale()
+            end = (int(px + math.sin(hr) * L), int(py - math.cos(hr) * L))
+            S.dashed_line(scr, S.ACCENT, (px, py), end, 2, 5, 2)
+        if end and abs(a.tgt_alt - a.alt) > 150:
+            lab = f"{int(a.tgt_alt) // 100:03d}"
+            r = pygame.Rect(end[0] - 50, end[1] - 26, S.width(lab, 12, mono=True) + 14, 18)
+            S.rrect(scr, r, S.SEL_BG, S.ACCENT, 4)
+            S.text(scr, lab, r.center, S.ACCENT, 12, mono=True, anchor="center")
+        if a.runway:
+            pygame.draw.circle(scr, S.ACCENT, self.to_px(a.runway.thr_x, a.runway.thr_y), 6, 1)
+
+    def draw_scope_overlays(self):
+        scr, sim = self.screen, self.sim
+        r = self.scope_rect()
+        # conflict banner
+        pairs = self.conflict_pairs()
+        if pairs:
+            d, a, b = pairs[0]
+            msg = f"{a.callsign} / {b.callsign} · {d:.1f} NM · {int(abs(a.alt - b.alt)):,} FT"
+            w = 30 + S.width("CONFLICT", 13, 700) + 12 + S.width(msg, 13, mono=True) + 12 + 60
+            box = pygame.Rect(r.right - 14 - w, r.y + 14, w, 40)
+            S.rrect(scr, box, S.ALARM_BG, S.ALARM_LINE, 10)
+            S.icon(scr, "alert", (box.x + 18, box.centery), S.ALARM, 16)
+            x = S.text(scr, "CONFLICT", (box.x + 32, box.centery), S.ALARM_TXT, 13, 700, anchor="midleft").right
+            S.text(scr, msg, (x + 12, box.centery), (255, 210, 205), 13, mono=True, anchor="midleft")
+            bt = pygame.Rect(box.right - 62, box.y + 6, 54, 28)
+            S.button(scr, bt, "Select", danger=True)
+            self.buttons.append((bt, lambda a=a: setattr(sim, "selected", a)))
+        # legend
+        x, y = r.x + 14, r.bottom - 22
+        for lab, kind, col in (("Yours", "dot", S.TEXT), ("Handoff", "dot", S.ACCENT), ("Conflict", "dot", S.ALARM),
+                               ("Live ADS-B", "dia", S.LIVE)):
+            if kind == "dot":
+                pygame.draw.circle(scr, col, (x + 5, y + 7), 4)
+            else:
+                pygame.draw.polygon(scr, col, [(x + 5, y + 2), (x + 10, y + 7), (x + 5, y + 12), (x, y + 7)], 1)
+            x = S.text(scr, lab, (x + 14, y), S.MUTED, 12).right + 14
+        if self.layers["rings"]:
+            S.text(scr, "Range rings 10 NM", (x, y), S.MUTED, 12)
+        # paused
+        if self.paused:
+            S.chip(scr, (r.centerx - 70, r.y + 14), "PAUSED · F5 to resume", col=S.WARN, h=28, size=13)
+        self.draw_lesson()
 
     def draw_lesson(self):
         les = self.sim.lesson
@@ -514,316 +839,548 @@ class UI:
             return
         r = self.scope_rect()
         lines = les.panel_lines(self.sim)
-        w = 560
-        h = 16 + 22 * len(lines)
+        w = min(600, r.w - 40)
+        rows = []
+        for txt, kind in lines:
+            size = 15 if kind == "title" else 13
+            for ln in self._wrap_px(txt, w - 28, size, 600 if kind in ("title", "now") else 400):
+                rows.append((ln, kind, size))
+        h = 18 + sum(22 if k == "title" else 19 for _, k, _ in rows)
         box = pygame.Rect(r.x + 14, r.y + 14, w, h)
         surf = pygame.Surface(box.size, pygame.SRCALPHA)
-        surf.fill((0, 20, 8, 220) if self.theme_name == "classic" else (12, 20, 32, 230))
+        pygame.draw.rect(surf, (*S.CARD, 238), surf.get_rect(), border_radius=10)
         self.screen.blit(surf, box.topleft)
-        pygame.draw.rect(self.screen, self.t["incoming"], box, 2)
-        for i, (txt, kind) in enumerate(lines):
-            col = {"title": self.t["incoming"], "done": self.t["dim"], "now": self.t["own"],
-                   "hint": self.t["warn"], "text": self.t["text"]}.get(kind, self.t["text"])
-            self.blit(txt, (box.x + 12, box.y + 8 + i * 22), col, 15, kind in ("title", "now"))
-
-    def _dashed_poly(self, pts, col, dash):
-        on = True
-        for a, b in zip(pts, pts[1:]):
-            seg = math.hypot(b[0] - a[0], b[1] - a[1])
-            n = max(1, int(seg // dash))
-            for i in range(n):
-                if on:
-                    p0 = (a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)
-                    p1 = (a[0] + (b[0] - a[0]) * (i + 1) / n, a[1] + (b[1] - a[1]) * (i + 1) / n)
-                    pygame.draw.line(self.screen, col, p0, p1, 1)
-                on = not on
-
-    def draw_sweep(self):
-        c = self.to_px(0, 0)
-        R = self.sim.airspace.radius * self.scale()
-        for i in range(14):
-            a = math.radians(self.sweep - i * 2.0)
-            col = tuple(int(v * (1 - i / 14) * 0.55) for v in self.t["sweep"])
-            end = (c[0] + math.sin(a) * R, c[1] - math.cos(a) * R)
-            pygame.draw.line(self.screen, col, c, end, 2 if i == 0 else 1)
-
-    def draw_traffic(self):
-        t, scr, sim = self.t, self.screen, self.sim
-        blink = int(time.time() * 2) % 2 == 0
-        show = [a for a in sim.aircraft if a.state != WAITING
-                and not (a.live and not (sim.mode == "live-watch" or sim.show_live_overlay))]
-        drawn = [(a, *self.to_px(a.disp_x, a.disp_y)) for a in show]
-        offsets = self._block_offsets(drawn)
-        self.block_rects = []
-        for a, px, py in drawn:
-            if a.live:
-                col = t["live"]
-            elif a.state == INCOMING:
-                col = t["incoming"] if blink else t["dim"]
-            elif a.state == HANDED:
-                col = t["handed"]
-            else:
-                col = t["own"]
-            if a.conflict == 2:
-                col = t["alarm"] if blink or self.theme_name == "modern" else t["warn"]
-            elif a.conflict == 1:
-                col = t["warn"]
-            # history trail
-            for i, (hx, hy) in enumerate(a.history):
-                hp = self.to_px(hx, hy)
-                fade = max(40, 200 - i * 25)
-                hc = tuple(min(255, int(v * fade / 255)) for v in col)
-                pygame.draw.circle(scr, hc, hp, 2)
-            # symbol
-            if a.live:
-                pygame.draw.polygon(scr, col, [(px, py - 5), (px + 5, py), (px, py + 5), (px - 5, py)], 1)
-            elif a.state == HANDED:
-                pygame.draw.rect(scr, col, (px - 4, py - 4, 9, 9), 1)
-            else:
-                pygame.draw.rect(scr, col, (px - 4, py - 4, 9, 9))
-            if a.conflict == 2:
-                pygame.draw.circle(scr, t["alarm"], (px, py), int(3.0 * self.scale() / 2), 1)
-            # 1-minute velocity vector (modern) / short leader (classic)
-            vlen = a.disp_spd / 60.0 * self.scale() if self.theme_name == "modern" else 0
-            if vlen:
-                hr = math.radians(a.hdg)
-                pygame.draw.line(scr, col, (px, py), (px + math.sin(hr) * vlen, py - math.cos(hr) * vlen), 1)
-            if not sim.tag_visible(a):            # equipment failure: primary target only
-                continue
-            # data block (auto-placed, or wherever you dragged it / put it with DB1-9)
-            ox, oy = offsets[a.uid]
-            brect = pygame.Rect(px + ox, py + oy, BLOCK_W, BLOCK_H)
-            self.block_rects.append((brect, a, (ox, oy)))
-            ax = min(max(px, brect.left - 2), brect.right - 4)       # leader line to nearest edge
-            ay = min(max(py, brect.top + 6), brect.bottom - 6)
-            if not brect.collidepoint(px, py):
-                pygame.draw.line(scr, col, (px, py), (ax, ay), 1)
-            if self.block_drag and self.block_drag[0] is a:
-                pygame.draw.rect(scr, t["sel"], brect.inflate(4, 2), 1)
-            alt = int(round(a.disp_alt / 100.0))
-            arrow = "^" if a.vs > 100 else "v" if a.vs < -100 else "="
-            l1 = a.callsign + ("*" if a is sim.selected else "")
-            if a.live:
-                l2 = f"{alt:03d}{arrow} {int(a.disp_spd) // 10:02d}"
-                l3 = (a.actype or "")[:4]
-            else:
-                tgt = int(round(a.tgt_alt / 100.0))
-                l2 = f"{alt:03d}{arrow}{tgt:03d} {int(a.disp_spd) // 10:02d}"
-                where = (a.dest.id[1:] if a.kind == "ARR" and a.dest else
-                         a.exit_gate.id if a.exit_gate else "")
-                l3 = f"{where} {a.actype}"
-                if a.emer:
-                    l3 = ("MAYDAY " if a.emer["mayday"] else "EMR ") + a.emer["kind"]
-                elif a.req:
-                    l3 += " REQ"
-                elif a.established:
-                    l3 += " LOC"
-                elif a.runway:
-                    l3 += f" A{a.runway.id}"
-            fs = 14
-            self.blit(l1, (px + ox, py + oy), col, fs, a is sim.selected)
-            self.blit(l2, (px + ox, py + oy + 14), col, fs)
-            l3col = t["alarm"] if a.emer else (t["warn"] if a.req else col)
-            self.blit(l3, (px + ox, py + oy + 28), l3col, fs)
-            if a is sim.selected:
-                pygame.draw.circle(scr, t["sel"], (px, py), 12, 1)
-                if not a.live:
-                    self._draw_intent(a, px, py)
-
-    def _draw_intent(self, a, px, py):
-        t = self.t
-        if a.mode == "RTE" and a.route:
-            prev = (px, py)
-            for f in a.route[a.route_i:]:
-                p = self.to_px(f.x, f.y)
-                pygame.draw.line(self.screen, t["dim"], prev, p, 1)
-                pygame.draw.polygon(self.screen, t["dim"], [(p[0], p[1] - 4), (p[0] - 4, p[1] + 3), (p[0] + 4, p[1] + 3)], 1)
-                lab = f.id + (" " + f.alt_text() if f.alt else "") + (f" {f.spd}K" if f.spd else "")
-                self.blit(lab, (p[0] + 6, p[1] - 6), t["dim"], 12)
-                prev = p
-        elif a.mode in ("DCT", "HOLD") and a.fix:
-            pygame.draw.line(self.screen, t["dim"], (px, py), self.to_px(a.fix.x, a.fix.y), 1)
-        else:
-            hr = math.radians(a.tgt_hdg)
-            L = 8 * self.scale()
-            pygame.draw.line(self.screen, t["dim"], (px, py),
-                             (px + math.sin(hr) * L, py - math.cos(hr) * L), 1)
-        if a.runway:
-            rw = a.runway
-            p = self.to_px(rw.thr_x, rw.thr_y)
-            pygame.draw.circle(self.screen, t["sel"], p, 5, 1)
-
-    def draw_panel(self):
-        t, sim, scr = self.t, self.sim, self.screen
-        w, h = scr.get_size()
-        x0 = w - PANEL_W
-        pygame.draw.rect(scr, t["panel"], (x0, 0, PANEL_W, h))
-        pygame.draw.line(scr, t["map"], (x0, 0), (x0, h), 2)
-        y = 8
-        self.blit("TRACON 2026", (x0 + 12, y), t["text"], 22, True)
-        utc = datetime.now(timezone.utc).strftime("%H%MZ")
-        self.blit(utc, (w - 12, y + 4), t["dim"], 16, anchor="topright")
-        y += 30
-        self.blit(sim.airspace.name, (x0 + 12, y), t["dim"], 14)
-        y += 20
-        m, s = divmod(int(sim.time), 60)
-        shift = f" / {int(sim.shift // 60)}:00" if sim.shift > 0 and sim.mode != "live-watch" and not sim.classic else ""
-        if sim.classic and sim.mode == "classic":
-            shift = f"   {len(sim.schedule)} to come"
-        self.blit(f"TIME {m:02d}:{s:02d}{shift}   x{self.speed}{'  PAUSED' if self.paused else ''}",
-                  (x0 + 12, y), t["text"], 15)
-        y += 20
-        if sim.mode != "live-watch":
-            eff = f" {sim.efficiency():.0%}" if sim.classic else ""
-            self.blit(f"SCORE {sim.score:>7,}{eff}  {sim.rank()}"[:46], (x0 + 12, y), t["own"], 15, True)
-            y += 20
-            st = sim.stats
-            self.blit(f"LND {st['landed']}  DEP {st['departed']}  OVR {st['overflown']}  "
-                      f"SEP {st['sep_errors']}  GA {st['go_arounds']}", (x0 + 12, y), t["dim"], 13)
-            y += 18
-        mode = (f"{sim.rules.upper()} RULES  {sim.weather.upper()}  PILOTS {sim.pilots.upper()}"
-                if sim.mode == "classic" else f"MODE {sim.mode.upper()}  LVL {sim.level}")
-        self.blit(mode, (x0 + 12, y), t["dim"], 13)
-        y += 17
-        if sim.feed is not None:
-            age = time.time() - sim.feed.last_ok if sim.feed.last_ok else None
-            ok = age is not None and age < 20
-            self.blit(f"FEED {sim.feed.name}: {sim.feed.status}"[:52], (x0 + 12, y),
-                      t["text"] if ok else t["warn"], 13)
-            y += 17
-        wx = getattr(self, "wx_line", "")
-        if wx:
-            self.blit(wx[:56], (x0 + 12, y), t["dim"], 13)
-            y += 17
-        rw = "  ".join(f"{ap.id[1:]}{ap.active.id}" for ap in sim.airspace.airports)
-        self.blit("RWY " + rw, (x0 + 12, y), t["dim"], 13)
-        y += 22
-
-        # flight strips
-        pygame.draw.line(scr, t["map"], (x0, y), (w, y), 1)
-        y += 4
-        self.blit("FLIGHT STRIPS", (x0 + 12, y), t["text"], 14, True)
-        y += 20
-        self.strip_rects = []
-        strips = [a for a in sim.aircraft if not a.live]
-        strips.sort(key=lambda a: (0 if a.emer else 1, {INCOMING: 0, WAITING: 1, OWNED: 2, HANDED: 3}.get(a.state, 4), a.uid))
-        log_top = h - 230
-        blink = int(time.time() * 2) % 2 == 0
-        pend = sim.pending() if sim.classic else []
-        if pend:
-            txt = "PENDING  " + "  ".join(f"{e['cs']} {e['kind']} {max(0, int(e['t'] - sim.time)) // 60}:"
-                                          f"{max(0, int(e['t'] - sim.time)) % 60:02d}" for e in pend[:3])
-            if len(pend) > 3:
-                txt += f"  +{len(pend) - 3}"
-            self.blit(txt[:54], (x0 + 12, y), t["dim"], 13)
-            y += 18
-        for a in strips:
-            if y > log_top - 40:
-                self.blit(f"+{len(strips) - len(self.strip_rects)} more", (x0 + 12, y), t["dim"], 13)
-                break
-            rect = pygame.Rect(x0 + 8, y, PANEL_W - 16, 38)
-            col = (t["incoming"] if blink else t["dim"]) if a.state in (INCOMING, WAITING) else \
-                t["handed"] if a.state == HANDED else t["own"]
-            if a.state == WAITING and a.release_at is not None:
-                col = t["dim"]
-            if a.conflict:
-                col = t["alarm"] if a.conflict == 2 else t["warn"]
-            if a.emer:
-                col = t["alarm"]
-            pygame.draw.rect(scr, t["cmd"], rect)
-            pygame.draw.rect(scr, t["sel"] if a is sim.selected else col, rect, 1)
-            kind = {"ARR": "ARR", "DEP": "DEP", "OVR": "OVR"}[a.kind]
-            if a.kind == "ARR" and a.dest:
-                target = a.dest.id
-            elif a.exit_gate:
-                req = getattr(a, 'exit_req', a.exit_gate.exit_alt) // 100
-                target = (f"{a.exit_gate.id} {req:03d}/{getattr(a, 'exit_spd', 0)}" if sim.classic
-                          else f"{a.exit_gate.id} {req:03d}+")
-            else:
-                target = ""
-            mode = a.mode
-            if a.mode == "RTE":
-                mode = a.route_name + (" DVIA" if a.via == "D" else " CVIA" if a.via == "C" else "")
-            st = {INCOMING: "HANDOFF - ENTER", OWNED: mode, HANDED: "HANDED OFF",
-                  WAITING: ("READY - ENTER TO RELEASE" if a.release_at is None else "RELEASED, ROLLING")}.get(a.state, "")
-            if a.emer:
-                left = int(a.emer["deadline"] - sim.time)
-                st = f"{'MAYDAY' if a.emer['mayday'] else 'EMERGENCY'} {a.emer['kind']} {max(0, left) // 60}:{max(0, left) % 60:02d}"
-            elif a.req:
-                st = "REQ " + a.req["text"][:26]
-            self.blit(f"{a.callsign:<8} {a.actype:<4} {kind} {target}", (rect.x + 6, rect.y + 3), col, 14)
-            if a.state == WAITING:
-                line2 = f"{a.origin.id} RWY {a.origin.active.id}   {st}"
-            else:
-                line2 = (f"{int(a.alt) // 100:03d}>{int(a.tgt_alt) // 100:03d}  H{int(a.hdg):03d}  "
-                         f"{int(a.spd):3d}KT  {st}")
-            self.blit(line2[:56], (rect.x + 6, rect.y + 20), t["alarm"] if a.emer else (t["warn"] if a.req else t["dim"]), 13)
-            self.strip_rects.append((rect, a))
-            y += 42
-
-        # message log
-        pygame.draw.line(scr, t["map"], (x0, log_top), (w, log_top), 1)
-        yy = h - CMD_H - 4
-        for _, msg, c in reversed(sim.log[-40:]):
-            col = t[LOGCOL.get(c, "text")]
-            for line in reversed(self._wrap(msg, 50)):
-                yy -= 16
-                if yy < log_top + 4:
-                    break
-                self.blit(line, (x0 + 10, yy), col, 13)
-            if yy < log_top + 4:
-                break
+        S.rrect(self.screen, box, None, S.ACCENT, 10)
+        y = box.y + 10
+        for ln, kind, size in rows:
+            col = {"title": S.ACCENT, "done": S.FAINT, "now": S.TEXT, "hint": S.WARN, "text": S.TEXT2}.get(kind, S.TEXT2)
+            S.text(self.screen, ln, (box.x + 14, y), col, size, 600 if kind in ("title", "now") else 400)
+            y += 22 if kind == "title" else 19
 
     @staticmethod
-    def _wrap(text, n):
-        out, line = [], ""
-        for w in text.split(" "):
-            if len(line) + len(w) + 1 > n:
-                out.append(line)
-                line = w
-            else:
-                line = f"{line} {w}" if line else w
-        out.append(line)
+    def _wrap_px(text, max_w, size=13, weight=400):
+        out = []
+        for para in str(text).split("\n"):
+            line = ""
+            for w in para.split(" "):
+                cand = f"{line} {w}" if line else w
+                if S.width(cand, size, weight) > max_w and line:
+                    out.append(line)
+                    line = w
+                else:
+                    line = cand
+            out.append(line)
         return out
 
+    # ----------------------------------------------------------------- right panel
+    def draw_panel(self):
+        scr, sim = self.screen, self.sim
+        w, h = scr.get_size()
+        x0 = w - PANEL_W
+        bottom = h - CMD_H
+        pygame.draw.rect(scr, S.BAR, (x0, TOP_H, PANEL_W, bottom - TOP_H))
+        pygame.draw.line(scr, S.LINE, (x0, TOP_H), (x0, bottom))
+        # tabs
+        x = x0 + 12
+        ty = TOP_H + 4
+        for key, label in (("strips", "Strips"), ("messages", "Messages"), ("weather", "Weather")):
+            tw = S.width(label, 13, 600) + 20
+            r = pygame.Rect(x, ty, tw, 36)
+            on = self.tab == key
+            S.text(scr, label, r.center, S.TEXT if on else S.MUTED, 13, 600 if on else 500, anchor="center")
+            if on:
+                pygame.draw.line(scr, S.ACCENT, (r.x, r.bottom - 1), (r.right, r.bottom - 1), 2)
+            self.buttons.append((r, lambda k=key: setattr(self, "tab", k)))
+            x += tw + 4
+        pygame.draw.line(scr, S.LINE, (x0, ty + 37), (w, ty + 37))
+        sel = sim.selected if sim.selected is not None and not sim.selected.live else None
+        sel_h = SEL_H if sel else 0
+        area = pygame.Rect(x0 + 12, ty + 46, PANEL_W - 24, bottom - sel_h - (ty + 46) - 8)
+        self.strip_rects = []
+        scr.set_clip(area.inflate(4, 0))
+        if self.tab == "strips":
+            self._draw_strips(area)
+        elif self.tab == "messages":
+            self._draw_messages(area)
+        else:
+            self._draw_weather_tab(area)
+        scr.set_clip(None)
+        if sel:
+            self._draw_selected(pygame.Rect(x0, bottom - SEL_H, PANEL_W, SEL_H), sel)
+
+    def _section(self, x, y, label, col):
+        S.text(self.screen, label, (x, y), col, 11, 600)
+        return y + 20
+
+    def _draw_strips(self, area):
+        scr, sim = self.screen, self.sim
+        mine = [a for a in sim.aircraft if not a.live]
+        incoming = [a for a in mine if a.state == INCOMING]
+        ready = [a for a in mine if a.state == WAITING]
+        own = sorted([a for a in mine if a.state == OWNED], key=lambda a: (0 if a.emer else 1, -a.conflict, a.uid))
+        handed = [a for a in mine if a.state == HANDED][-3:]
+        y = area.y - self.strip_scroll
+        x, w = area.x, area.w
+        pend = sim.pending() if sim.classic else []
+        if pend:
+            nxt = pend[0]
+            left = max(0, int(nxt["t"] - sim.time))
+            y = self._section(x, y, f"NEXT  {nxt['cs']} {nxt['kind']} in {left // 60}:{left % 60:02d}"
+                              + (f"   +{len(pend) - 1} more soon" if len(pend) > 1 else ""), S.FAINT)
+        if incoming:
+            y = self._section(x, y, f"INCOMING · {len(incoming)}", S.ACCENT)
+            for a in incoming:
+                y = self._card_incoming(a, x, y, w) + 8
+        if ready:
+            y = self._section(x, y + 2, f"READY FOR RELEASE · {len(ready)}", S.ACCENT)
+            for a in ready:
+                y = self._card_ready(a, x, y, w) + 8
+        y = self._section(x, y + 2, f"YOUR TRAFFIC · {len(own)}", S.MUTED)
+        if not own:
+            S.text(scr, "Nobody yet. Accept a handoff to start.", (x, y), S.FAINT, 12)
+            y += 24
+        for a in own:
+            y = self._card_own(a, x, y, w) + 8
+        if handed:
+            y = self._section(x, y + 2, f"HANDED OFF · {len([a for a in mine if a.state == HANDED])}", S.FAINT)
+            for a in handed:
+                r = pygame.Rect(x, y, w, 34)
+                S.rrect(scr, r, S.blend(S.BAR, S.CARD, 0.5), S.blend(S.BAR, S.CARD_LINE, 0.6), 10)
+                to = (f"to {a.dest.id} tower" if a.kind == "ARR" and a.dest else
+                      f"to Center via {a.exit_gate.id}" if a.exit_gate else "to Center")
+                xx = S.text(scr, a.callsign, (r.x + 12, r.centery), S.FAINT, 13, 600, True, "midleft").right
+                S.text(scr, f"{a.actype} · {to}", (xx + 8, r.centery), S.FAINT, 12, anchor="midleft")
+                self.strip_rects.append((r, a))
+                y += 40
+        content = y + self.strip_scroll - area.y
+        self.strip_scroll = max(0, min(self.strip_scroll, content - area.h + 20)) if content > area.h else 0
+
+    def _card_header(self, a, r, extra_right=None):
+        scr = self.screen
+        name_col = S.ALARM_TXT if a.conflict == 2 or a.emer else S.TEXT
+        xx = S.text(scr, a.callsign, (r.x + 12, r.y + 10), name_col, 14, 600, True).right
+        xx = S.text(scr, a.actype, (xx + 8, r.y + 12), S.MUTED, 12).right
+        tag = pygame.Rect(xx + 8, r.y + 12, S.width(a.kind, 10, 700) + 10, 17)
+        S.rrect(scr, tag, S.TEXT2, None, 4)
+        S.text(scr, a.kind, tag.center, S.BG, 10, 700, anchor="center")
+        return tag.right
+
+    def _card_incoming(self, a, x, y, w):
+        scr, sim = self.screen, self.sim
+        r = pygame.Rect(x, y, w, 60)
+        S.rrect(scr, r, (14, 29, 38), (31, 85, 102) if a is not sim.selected else S.ACCENT, 10)
+        right = self._card_header(a, r)
+        frm = a.entry_gate.id if getattr(a, "entry_gate", None) is not None else ""
+        what = (f"to {a.dest.id}" if a.kind == "ARR" and a.dest else
+                f"exit {a.exit_gate.id}" if a.exit_gate else "")
+        S.text(scr, S.fit(f"{what}{' · from ' + frm if frm else ''}", r.right - 90 - right - 8, 12),
+               (right + 8, r.y + 12), S.MUTED, 12)
+        bt = pygame.Rect(r.right - 80, r.y + 8, 70, 28)
+        S.button(scr, bt, "Accept", primary=True)
+        self.buttons.append((bt, lambda a=a: self.send(f"{a.callsign} ACC")))
+        waited = max(0.0, sim.time - getattr(a, "offer_time", sim.time))
+        bar = pygame.Rect(r.x + 12, r.bottom - 14, r.w - 24, 3)
+        S.rrect(scr, bar, S.CARD_LINE, None, 2)
+        frac = min(1.0, waited / 60.0)
+        S.rrect(scr, pygame.Rect(bar.x, bar.y, int(bar.w * frac), 3), S.ALARM if frac >= 1 else S.ACCENT, None, 2)
+        self.strip_rects.append((r, a))
+        return r.bottom
+
+    def _card_ready(self, a, x, y, w):
+        scr, sim = self.screen, self.sim
+        r = pygame.Rect(x, y, w, 56)
+        S.rrect(scr, r, (14, 29, 38), (31, 85, 102) if a is not sim.selected else S.ACCENT, 10)
+        right = self._card_header(a, r)
+        S.text(scr, S.fit(f"{a.origin.id} RWY {a.origin.active.id}", r.right - 96 - right, 12),
+               (right + 8, r.y + 12), S.MUTED, 12)
+        if a.release_at is None:
+            bt = pygame.Rect(r.right - 86, r.y + 8, 76, 28)
+            S.button(scr, bt, "Release", primary=True)
+            self.buttons.append((bt, lambda a=a: self.send(f"{a.callsign} REL")))
+            note = "Waiting for your release (ENTER)"
+        else:
+            note = "Released · rolling"
+        S.text(scr, note, (r.x + 12, r.y + 34), S.TEXT2, 12)
+        self.strip_rects.append((r, a))
+        return r.bottom
+
+    def _card_own(self, a, x, y, w):
+        scr, sim = self.screen, self.sim
+        r = pygame.Rect(x, y, w, 76)
+        if a.conflict == 2 or a.emer:
+            fill, border = (26, 17, 18), (110, 38, 32)
+        else:
+            fill, border = S.CARD, S.CARD_LINE
+        if a is sim.selected:
+            border = S.ACCENT
+        S.rrect(scr, r, fill, border, 10)
+        right = self._card_header(a, r)
+        if a.emer:
+            left = max(0, int(a.emer["deadline"] - sim.time))
+            st, col = f"{'MAYDAY' if a.emer['mayday'] else 'EMERGENCY'} {a.emer['kind']} {left // 60}:{left % 60:02d}", S.ALARM_TXT
+        elif a.conflict == 2:
+            st, col = "CONFLICT", S.ALARM_TXT
+        elif a.established:
+            st, col = f"ON FINAL {a.runway.id}" + (" · HAND OFF" if not sim.classic else ""), S.GOOD
+        elif a.kind == "ARR" and a.dest:
+            st, col = a.dest.id, S.TEXT2
+        elif a.exit_gate:
+            req = getattr(a, "exit_req", a.exit_gate.exit_alt) // 100
+            st = f"{a.exit_gate.id} {req:03d}/{getattr(a, 'exit_spd', 0)}" if sim.classic else f"{a.exit_gate.id} {req:03d}+"
+            col = S.TEXT2
+        else:
+            st, col = "", S.TEXT2
+        S.text(scr, S.fit(st, r.right - 12 - right - 12, 11, 700), (r.right - 12, r.y + 13), col, 11, 700, anchor="topright")
+        arrow = "↑" if a.tgt_alt > a.alt + 100 else "↓" if a.tgt_alt < a.alt - 100 else ""
+        alt = f"{int(a.alt):,} {arrow} {int(a.tgt_alt):,}" if arrow else f"{int(a.alt):,} level"
+        xx = S.text(scr, alt, (r.x + 12, r.y + 33), S.TEXT2, 12, mono=True).right
+        xx = S.text(scr, f"H{int(a.hdg):03d}", (xx + 14, r.y + 33), S.TEXT2, 12, mono=True).right
+        S.text(scr, f"{int(a.spd)} kt", (xx + 14, r.y + 33), S.TEXT2, 12, mono=True)
+        chips = []
+        if a.req:
+            chips.append(("REQ " + a.req["text"].replace("REQUEST ", ""), S.WARN))
+        if a.mode == "RTE" and a.route:
+            chips.append((a.route_name + (" DVIA" if a.via == "D" else " CVIA" if a.via == "C" else ""), S.TEXT2))
+        elif a.mode in ("DCT", "HOLD") and a.fix:
+            chips.append((f"{'HOLD' if a.mode == 'HOLD' else 'DCT'} {a.fix.id}", S.TEXT2))
+        else:
+            chips.append((f"Heading {int(a.tgt_hdg):03d}", S.TEXT2))
+        if a.runway and not a.established:
+            chips.append((f"Cleared {a.runway.id}", S.GOOD))
+        if a.expedite:
+            chips.append(("Expedite", S.TEXT2))
+        cx = r.x + 12
+        for lab, col in chips:
+            cw = S.width(lab, 11, 500) + 20
+            if cx + cw > r.right - 8:
+                break
+            S.chip(scr, (cx, r.y + 50), lab, col=col, h=20, size=11)
+            cx += cw + 6
+        self.strip_rects.append((r, a))
+        return r.bottom
+
+    def _draw_messages(self, area):
+        scr, sim = self.screen, self.sim
+        y = area.bottom
+        for _, msg, c in reversed(sim.log[-80:]):
+            col = LOGCOL.get(c, S.TEXT2)
+            mono = msg.startswith(("›", "‹"))
+            lines = self._wrap_px(msg, area.w - 4, 12)
+            y -= 17 * len(lines) + 4
+            if y < area.y:
+                break
+            for i, ln in enumerate(lines):
+                S.text(scr, ln, (area.x, y + i * 17), col, 12, 500 if mono else 400)
+
+    def _draw_weather_tab(self, area):
+        scr, sim = self.screen, self.sim
+        x, y = area.x, area.y
+        y = self._section(x, y, "SESSION", S.MUTED)
+        for lab, val in (("Rules", sim.rules.title()), ("Weather", sim.weather.title()),
+                         ("Pilots", sim.pilots.title()), ("Emergencies", sim.emergencies.title()),
+                         ("Equipment", sim.equipment.title()), ("Mode", sim.mode)):
+            S.text(scr, lab, (x, y), S.MUTED, 12)
+            S.text(scr, val, (x + 120, y), S.TEXT, 12, 600)
+            y += 20
+        y = self._section(x, y + 10, "WIND", S.MUTED)
+        wd, wsp = getattr(sim, "wind", (None, 0))
+        S.text(scr, "Calm" if not wsp else f"From {int(wd):03d}° at {int(wsp)} kt" if wd is not None else f"Variable {int(wsp)} kt",
+               (x, y), S.TEXT, 13, 600)
+        y += 20
+        if self.wx_line:
+            for ln in self._wrap_px(self.wx_line, area.w, 12):
+                S.text(scr, ln, (x, y), S.MUTED, 12)
+                y += 17
+        y = self._section(x, y + 10, "ACTIVE RUNWAYS", S.MUTED)
+        for ap in sim.airspace.airports:
+            closed = ap.id in sim.closed
+            S.text(scr, ap.id, (x, y), S.TEXT2, 12, 600, True)
+            S.text(scr, "CLOSED" if closed else f"RWY {ap.active.id}", (x + 70, y), S.ALARM_TXT if closed else S.TEXT, 12, 600)
+            y += 20
+        if sim.storms:
+            y = self._section(x, y + 10, f"STORM CELLS · {len(sim.storms)}", S.WARN)
+            S.text(scr, "Pilots will ask to deviate around them (DEV).", (x, y), S.MUTED, 12)
+
+    def _draw_selected(self, r, a):
+        scr = self.screen
+        pygame.draw.rect(scr, (15, 21, 29), r)
+        pygame.draw.line(scr, S.LINE, r.topleft, r.topright)
+        x, y = r.x + 12, r.y + 12
+        xx = S.text(scr, a.callsign, (x, y), S.ACCENT, 16, 600, True).right
+        words = radio.callsign_words(a.callsign).title()
+        frm = a.origin.id if getattr(a, "origin", None) is not None else ""
+        to = a.dest.id if a.kind == "ARR" and a.dest else (a.exit_gate.id if a.exit_gate else "")
+        S.text(scr, S.fit(f"{words} · {a.actype} · {frm + ' → ' if frm else ''}{to}", r.right - 12 - xx - 10, 12),
+               (xx + 10, y + 3), S.MUTED, 12)
+        y += 28
+        prof = pygame.Rect(x, y, r.w - 24, 74)
+        self._draw_profile(prof, a)
+        y = prof.bottom + 10
+        acts = [("Heading", lambda: self.prefill("H")), ("Altitude", lambda: self.prefill("D" if a.kind == "ARR" else "C")),
+                ("Speed", lambda: self.prefill("S"))]
+        if a.state == INCOMING:
+            acts.insert(0, ("Accept", lambda: self.send(f"{a.callsign} ACC")))
+        elif a.state == WAITING:
+            acts = [("Release", lambda: self.send(f"{a.callsign} REL"))] if a.release_at is None else []
+        else:
+            if a.kind == "ARR" or a.emer:
+                acts.append(("Approach", lambda: self.send(f"{a.callsign} APP")))
+            acts.append(("Hand off", lambda: self.send(f"{a.callsign} HO")))
+        bx = x
+        for lab, cb in acts:
+            bw = S.width(lab, 12, 500) + 18
+            if bx + bw > r.right - 8:
+                break
+            b = pygame.Rect(bx, y, bw, 32)
+            S.button(scr, b, lab, primary=lab in ("Accept", "Release"),
+                     hover=b.collidepoint(pygame.mouse.get_pos()))
+            self.buttons.append((b, cb))
+            bx += bw + 6
+        if a.state == WAITING and a.release_at is not None:
+            S.text(scr, "Released - it will call you airborne shortly", (x, y + 8), S.TEXT2, 12)
+        else:
+            S.text(scr, S.fit("Heading, Altitude and Speed fill in the command line - finish it, press ENTER",
+                              r.w - 24, 11), (x, y + 40), S.FAINT, 11)
+
+    def _draw_profile(self, r, a):
+        """Vertical profile: arrivals vs the glide path to the runway, others vs their target altitude."""
+        scr = self.screen
+        S.rrect(scr, r, (11, 17, 24), S.CARD_LINE, 8)
+        rw = a.runway or (a.dest.active if a.kind == "ARR" and a.dest else None)
+        if rw is not None and a.state != WAITING:
+            along, xtk = a.loc_geometry(rw)
+            span = max(12.0, min(40.0, along + 4))
+            top_alt = max(3000.0, a.alt + 1000, rw.airport.elev + span * 318)
+
+            def P(d, alt):
+                return (r.right - 18 - (d / span) * (r.w - 40), r.bottom - 10 - (alt - rw.airport.elev) / (top_alt - rw.airport.elev) * (r.h - 22))
+            S.dashed_line(scr, S.GOOD, P(span, rw.airport.elev + span * 318), P(0, rw.airport.elev), 4, 4, 1)
+            pygame.draw.line(scr, S.TEXT, (r.right - 18, r.bottom - 10), (r.right - 6, r.bottom - 10), 3)
+            if hasattr(rw, "faf_dist"):
+                fx, fy = P(rw.faf_dist, rw.faf_alt)
+                pygame.draw.line(scr, S.FIX, (fx, fy - 5), (fx, fy + 5), 1)
+                S.text(scr, rw.faf_id, (fx, fy + 6), S.FAINT, 10, anchor="midtop")
+            d = max(0.0, min(span, along))
+            ax, ay = P(d, a.alt)
+            pygame.draw.circle(scr, S.ACCENT, (int(ax), int(ay)), 5)
+            gs = rw.airport.elev + max(0.0, along) * 318
+            diff = int(a.alt - gs)
+            note = "on the glide path" if abs(diff) < 150 else f"{abs(diff):,} ft {'high' if diff > 0 else 'low'}"
+            if along > span or along < 0:
+                note = f"{along:.0f} NM from the runway"
+            S.text(scr, note, (r.x + 10, r.y + 6), S.ACCENT_SOFT, 11, mono=True)
+            S.text(scr, f"Profile to RWY {rw.id} {rw.airport.id}", (r.x + 10, r.bottom - 18), S.MUTED, 11)
+        else:
+            top = max(a.alt, a.tgt_alt, getattr(a, "exit_req", 0) or 0, 1000) * 1.2
+
+            def Y(alt):
+                return r.bottom - 12 - alt / top * (r.h - 24)
+            S.dashed_line(scr, S.GOOD, (r.x + 10, Y(a.tgt_alt)), (r.right - 10, Y(a.tgt_alt)), 4, 4, 1)
+            S.text(scr, f"assigned {int(a.tgt_alt):,}", (r.right - 10, Y(a.tgt_alt) - 15), S.GOOD, 11, mono=True, anchor="topright")
+            req = getattr(a, "exit_req", 0)
+            if req and req != a.tgt_alt:
+                S.dashed_line(scr, S.WARN, (r.x + 10, Y(req)), (r.right - 10, Y(req)), 2, 4, 1)
+                S.text(scr, f"Center wants {req:,}", (r.right - 10, Y(req) + 2), S.WARN, 11, mono=True, anchor="topright")
+            pygame.draw.circle(scr, S.ACCENT, (r.x + 40, int(Y(a.alt))), 5)
+            S.text(scr, f"{int(a.alt):,} ft", (r.x + 52, int(Y(a.alt)) - 8), S.ACCENT_SOFT, 11, mono=True)
+            S.text(scr, "Altitude", (r.x + 10, r.y + 6), S.MUTED, 11)
+
+    # ----------------------------------------------------------------- command bar
+    def preview(self):
+        """('ok', [phrases]) or ('err', message) for what's typed, without sending it."""
+        t = self.text.strip()
+        if not t:
+            return None
+        try:
+            ac, acts = commands.parse(self.sim, t, self.sim.selected)
+        except commands.CommandError as e:
+            return ("err", str(e))
+        out = []
+        for verb, arg in acts:
+            if verb == "HDG":
+                h, d = arg
+                out.append(f"{'turn left ' if d < 0 else 'turn right ' if d > 0 else ''}heading {h:03d}")
+            elif verb == "ALT":
+                out.append(f"{'climb' if arg > ac.alt else 'descend'} {arg:,}")
+            elif verb == "SPD":
+                out.append(f"speed {arg}")
+            elif verb == "DCT":
+                out.append(f"direct {arg.id}")
+            elif verb == "HOLD":
+                out.append(f"hold at {arg.id}")
+            elif verb == "APP":
+                rw, kind = arg
+                out.append(f"cleared {kind + ' ' if kind and kind not in ('APP', 'VIS') else ''}approach {rw.id}"
+                           + (f" {rw.airport.id}" if ac.dest is None or rw.airport is not ac.dest else ""))
+            elif verb == "HO":
+                out.append("hand off")
+            elif verb == "ACC":
+                out.append("release" if ac.state == WAITING else "accept")
+            elif verb == "EXP":
+                out.append("expedite")
+            elif verb == "GA":
+                out.append("go around")
+            elif verb == "RTE":
+                out.append("resume route")
+            elif verb == "VIA":
+                out.append("descend via" if arg == "D" else "climb via")
+            elif verb == "DB":
+                out.append(f"move tag {arg}")
+        return ("ok", [ac.callsign] + out)
+
+    def suggestions(self):
+        sim = self.sim
+        a = sim.selected
+        if a is None or a.live:
+            return []
+        if a.state == INCOMING:
+            return ["ACC"]
+        if a.state == WAITING:
+            return ["REL"] if a.release_at is None else []
+        if a.state != OWNED:
+            return []
+        out = []
+        if a.req:
+            r = a.req
+            if r["kind"] == "DCT":
+                out.append(f"DCT {r['value']}")
+            elif r["kind"] == "ALT":
+                out.append(f"{'C' if r['value'] > a.alt else 'D'}{r['value'] // 100}")
+            elif r["kind"] == "DEV":
+                out.append(f"H{int(r['value']) % 360 or 360:03d}")
+        if a.kind == "ARR" and a.dest:
+            rw = a.dest.active
+            if hasattr(rw, "faf_alt") and abs(a.tgt_alt - rw.faf_alt) > 100:
+                out.append(f"D{rw.faf_alt // 100}")
+            if hasattr(rw, "if_id") and rw.if_id in sim.airspace.fixes and not (a.fix and a.fix.id == rw.if_id):
+                out.append(f"DCT {rw.if_id}")
+            if sim._tower_check(a, rw) is None:
+                out.append("APP")
+            if a.tgt_spd > 210 and a.cruise >= 200:
+                out.append("S210")
+        else:
+            req = getattr(a, "exit_req", 0)
+            if req and abs(a.tgt_alt - req) > 100:
+                out.append(f"{'C' if req > a.alt else 'D'}{req // 100}")
+            g = a.exit_gate
+            if g and g.id in sim.airspace.fixes and not (a.mode == "DCT" and a.fix is g):
+                out.append(f"DCT {g.id}")
+            spd = getattr(a, "exit_spd", 0)
+            if spd and abs(a.tgt_spd - spd) > 10 and a.cruise >= 200:
+                out.append(f"S{spd}")
+            if g and sim.exit_dist(a) < 5:
+                out.append("HO")
+        return out[:4]
+
     def draw_cmd(self):
-        t, scr, sim = self.t, self.screen, self.sim
+        scr, sim = self.screen, self.sim
         w, h = scr.get_size()
         r = pygame.Rect(0, h - CMD_H, w, CMD_H)
-        pygame.draw.rect(scr, t["cmd"], r)
-        pygame.draw.line(scr, t["map"], r.topleft, r.topright, 2)
+        pygame.draw.rect(scr, S.BAR, r)
+        pygame.draw.line(scr, S.LINE, r.topleft, r.topright)
+        right_w = 360
+        field = pygame.Rect(16, r.y + 8, w - 32 - right_w - 14, 36)
+        S.rrect(scr, field, S.FIELD, S.FIELD_LINE, 9)
+        S.text(scr, "›", (field.x + 12, field.centery), S.ACCENT, 16, mono=True, anchor="midleft")
         sel = sim.selected
-        who = f"[{sel.callsign}] " if sel and not sel.live else ""
-        cursor = "_" if int(time.time() * 2) % 2 else " "
-        self.blit(f"> {who}{self.text}{cursor}", (14, r.y + 8), t["own"], 20, True)
-        hint = "F1 help | TAB next | ENTER = accept handoff / release departure | e.g. H270 D50 S210 APP HO"
-        if sel and not sel.live:
-            hint = (f"{sel.callsign} {sel.actype} {sel.kind}  ALT {int(sel.alt):,}  HDG {int(sel.hdg):03d}  "
-                    f"SPD {int(sel.spd)}  SQK {sel.squawk}  " + hint[:40])
-        self.blit(hint, (14, r.y + 38), t["dim"], 13)
+        cursor = "▏" if int(time.time() * 2) % 2 else " "
+        shown = self.text if self.text else ""
+        xx = field.x + 30
+        if not shown and sel is not None and not sel.live:
+            S.text(scr, f"{sel.callsign} selected - type a command, e.g. H270 D50 S210", (xx, field.centery),
+                   S.FAINT, 14, mono=True, anchor="midleft")
+        else:
+            rr = S.text(scr, S.fit(shown, field.w - 160, 14, mono=True) + cursor, (xx, field.centery), S.TEXT, 14,
+                        mono=True, anchor="midleft")
+            if not shown:
+                S.text(scr, "TAB selects the next aircraft · F1 commands", (rr.right + 8, field.centery), S.FAINT, 13,
+                       anchor="midleft")
+        S.text(scr, "Enter to send", (field.right - 12, field.centery), S.MUTED, 11, anchor="midright")
+        y2 = field.bottom + 8
+        x = 16
+        pv = self.preview()
+        if pv and pv[0] == "err":
+            S.text(scr, "?? " + pv[1], (x, y2 + 2), S.ALARM_TXT, 12)
+        else:
+            if pv:
+                x = S.text(scr, "Reads as:", (x, y2 + 2), S.TEXT2, 12).right + 8
+                for ph in pv[1][1:]:
+                    if x > field.right - 260:
+                        break
+                    x = S.chip(scr, (x, y2), ph, h=20, size=11).right + 6
+                x += 10
+            sug = self.suggestions()
+            if sug:
+                x = S.text(scr, "Suggestions:", (x, y2 + 2), S.MUTED, 12).right + 8
+                for sgg in sug:
+                    if x > field.right - 60:
+                        break
+                    cr = S.chip(scr, (x, y2), sgg, col=S.ACCENT, h=20, size=11, mono=True)
+                    self.buttons.append((cr, lambda c=sgg: self._add_cmd(c)))
+                    x = cr.right + 6
+        # last radio transmission
+        last = next((m for _, m, _ in reversed(sim.log) if m.startswith(("›", "‹"))), "")
+        rx = w - 16 - right_w
+        if last:
+            lines = self._wrap_px(last[2:], right_w - 10, 12)[:3]
+            ty = r.y + (CMD_H - 17 * len(lines)) // 2
+            for i, ln in enumerate(lines):
+                S.text(scr, ln, (rx, ty + i * 17), S.ACCENT if i == 0 and last.startswith("›") else S.TEXT2, 12)
+        else:
+            S.text(scr, "Radio is quiet", (rx, r.centery), S.FAINT, 12, anchor="midleft")
 
+    def _add_cmd(self, c):
+        sel = self.sim.selected
+        if not self.text.strip() and sel is not None:
+            self.text = f"{sel.callsign} {c}"
+        else:
+            self.text = (self.text.rstrip() + " " + c).strip()
+
+    # ----------------------------------------------------------------- overlays
     def draw_help(self):
-        w, h = self.screen.get_size()
+        scr = self.screen
+        w, h = scr.get_size()
+        shade = pygame.Surface((w, h), pygame.SRCALPHA)
+        shade.fill((4, 6, 10, 170))
+        scr.blit(shade, (0, 0))
         lines = HELP.split("\n")
-        bw, bh = 900, 24 + len(lines) * 19
+        bw, bh = min(w - 40, 980), 34 + len(lines) * 19
         box = pygame.Rect((w - bw) // 2, (h - bh) // 2, bw, bh)
-        pygame.draw.rect(self.screen, self.t["panel"], box)
-        pygame.draw.rect(self.screen, self.t["text"], box, 2)
+        S.rrect(scr, box, S.CARD, S.CARD_LINE, 12)
         for i, ln in enumerate(lines):
-            self.blit(ln, (box.x + 16, box.y + 12 + i * 19), self.t["text"], 15)
+            col = S.ACCENT if ln[:1].isalpha() and ln.split(" ")[0].isupper() else S.TEXT2
+            S.text(scr, ln, (box.x + 18, box.y + 16 + i * 19), col, 12, mono=True)
 
     def draw_over(self):
-        sim, t = self.sim, self.t
-        w, h = self.screen.get_size()
-        box = pygame.Rect(w // 2 - 330, h // 2 - 170, 660, 340)
-        pygame.draw.rect(self.screen, t["panel"], box)
-        pygame.draw.rect(self.screen, t["text"], box, 2)
+        sim, scr = self.sim, self.screen
+        w, h = scr.get_size()
+        shade = pygame.Surface((w, h), pygame.SRCALPHA)
+        shade.fill((4, 6, 10, 170))
+        scr.blit(shade, (0, 0))
+        box = pygame.Rect(w // 2 - 340, h // 2 - 190, 680, 380)
+        S.rrect(scr, box, S.CARD, S.CARD_LINE, 14)
         st = sim.stats
-        eff = f"   ({sim.efficiency():.0%} of the points available)" if sim.classic else ""
-        lines = [sim.over_reason, "", f"FINAL SCORE  {sim.score:,}{eff}", f"RATING       {sim.rank()}", "",
-                 f"Arrivals landed {st['landed']}   Departures out {st['departed']}   Overflights {st['overflown']}",
-                 f"Separation errors {st['sep_errors']}   Midair {st['midair']}   Go-arounds {st['go_arounds']}",
-                 f"Handoff errors {st['handoff_errors']}   Near misses {st['near_miss']}   Commands {st['commands']}",
-                 ("Score not recorded (crash)." if sim.no_record else ""), "N = go again      ESC = menu"]
-        for i, ln in enumerate(lines):
-            self.blit(ln, (box.centerx, box.y + 22 + i * 30), t["text"], 22 if i < 4 else 16, i < 4, "midtop")
+        cx = box.centerx
+        y = box.y + 26
+        good = "COMPLETE" in sim.over_reason or "HANDLED" in sim.over_reason
+        S.text(scr, sim.over_reason, (cx, y), S.GOOD if good else S.ALARM_TXT, 18, 700, anchor="midtop")
+        y += 46
+        S.text(scr, f"{sim.score:,}", (cx, y), S.TEXT, 40, 600, True, "midtop")
+        y += 56
+        rank = sim.rank()
+        eff = f"  ·  {sim.efficiency():.0%} of the points available" if sim.classic else ""
+        S.text(scr, rank + eff, (cx, y), S.ACCENT, 14, 600, anchor="midtop")
+        y += 40
+        rows = [("Arrivals landed", st["landed"]), ("Departures out", st["departed"]), ("Overflights", st["overflown"]),
+                ("Separation errors", st["sep_errors"]), ("Near misses", st["near_miss"]), ("Go-arounds", st["go_arounds"]),
+                ("Handoff errors", st["handoff_errors"]), ("Commands", st["commands"]), ("Midair", st["midair"])]
+        for i, (lab, val) in enumerate(rows):
+            col_x = box.x + 40 + (i % 3) * 210
+            row_y = y + (i // 3) * 26
+            S.text(scr, lab, (col_x, row_y), S.MUTED, 13)
+            bad = lab in ("Separation errors", "Near misses", "Go-arounds", "Handoff errors", "Midair") and val
+            S.text(scr, str(val), (col_x + 150, row_y), S.ALARM_TXT if bad else S.TEXT, 13, 700)
+        y += 92
+        if sim.no_record:
+            S.text(scr, "Score not recorded (crash).", (cx, y), S.ALARM_TXT, 13, anchor="midtop")
+        S.text(scr, "N = go again      ESC = menu", (cx, box.bottom - 34), S.TEXT2, 14, 500, anchor="midtop")

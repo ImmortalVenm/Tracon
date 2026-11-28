@@ -5,8 +5,10 @@ at start, ESC / ENTER on the last page = close.
 """
 import pygame
 
-GREEN, DIM, BG, WHITE, CYAN, YELLOW, RED, AMBER = ((90, 255, 120), (0, 150, 60), (0, 8, 0), (230, 255, 230),
-                                                   (0, 220, 255), (255, 255, 0), (255, 70, 50), (255, 176, 0))
+from . import style as S
+
+GREEN, DIM, BG, WHITE, CYAN, YELLOW, RED, AMBER = (S.TEXT2, S.MUTED, S.BG, S.TEXT, S.ACCENT, S.WARN, S.ALARM,
+                                                   S.LIVE)
 
 PAGES = [
     ("WELCOME TO TRACON 2026", [
@@ -24,22 +26,21 @@ PAGES = [
         "or P to watch the computer play a shift.   Use  ->  to turn the page.",
     ]),
     ("READING THE SCOPE", [
-        "Each aircraft is a square with a DATA BLOCK beside it:",
-        "",
+        "Each aircraft is a dot with a line showing where it will be in 1 minute,",
+        "a fading trail behind it, and a DATA BLOCK beside it:",
         "@BLOCK",
-        "",
-        "   line 1  callsign                (* = selected)",
-        "   line 2  altitude now, climbing ^ / descending v / level =, assigned altitude,",
-        "           ground speed in tens of knots            (110v050 25 = 11,000 ft going",
-        "           down to 5,000, 250 kt)",
-        "   line 3  destination or exit gate, aircraft type  (LOC = on the final approach)",
+        "   line 1  callsign            (selected = boxed in blue, with its route shown)",
+        "   line 2  altitude now, climbing ↑ / descending ↓ / level =, assigned altitude,",
+        "           ground speed in tens of knots   (110↓050 25 = 11,000 ft going down",
+        "           to 5,000, 250 kt)",
+        "   line 3  destination or exit fix, aircraft type   (LOC = on the final approach)",
         "",
         "@COLORS",
     ]),
     ("TAKING CONTROL", [
-        "1. A BLINKING aircraft is a handoff being offered to you. Until you accept",
+        "1. A BLUE aircraft with rings is a handoff being offered to you. Until you accept",
         "   it, it circles at its entry fix - and the delay costs points.",
-        "2. Select it: click it, or press TAB.  Press ENTER (or right-click) to accept.",
+        "2. Click Accept on its strip (right panel), or select it (TAB) and press ENTER.",
         "",
         "Now type instructions at the bottom of the screen and press ENTER.",
         "The callsign is optional when the aircraft is selected:",
@@ -85,8 +86,9 @@ PAGES = [
         "* YELLOW = conflict coming in the next 45 seconds.  RED = separation lost.",
         "* Mouse wheel zooms, right-drag pans, HOME resets the view.",
         "* F5 pauses.  F6 / F7 slow down / speed up time (x1 - x8).",
-        "* F4 shows more map detail, F2 switches classic / modern scope.",
-        "* F1 shows the command card at any time.",
+        "* The buttons on the left switch map layers: rings, fixes, airways, airspace,",
+        "  chart, live traffic, weather.  F1 or the ? button shows the command card.",
+        "* While you type, the bar shows how the pilot will read it, plus suggestions.",
         "",
         "Live traffic from your SDR or the internet appears as amber diamonds.",
         "It is never scored - unless you choose LIVE-SEED mode, where real",
@@ -111,36 +113,49 @@ PAGES = [
 
 
 def _font(size, bold=False):
-    name = pygame.font.match_font("consolas,dejavusansmono,liberationmono,couriernew,monospace")
-    f = pygame.font.Font(name, size) if name else pygame.font.Font(None, size + 6)
-    f.set_bold(bold)
-    return f
+    return S.font(size, 600 if bold else 400, mono=True)
 
 
 def _example_block(scr, x, y, f):
-    pygame.draw.rect(scr, (120, 255, 140), (x, y + 30, 9, 9))
-    pygame.draw.line(scr, (120, 255, 140), (x + 4, y + 34), (x + 30, y + 18), 1)
-    for i, t in enumerate(["SKW3301*", "110v050 25", "SMX E175"]):
-        scr.blit(f.render(t, True, (120, 255, 140)), (x + 34, y + i * 18))
+    c = (x + 8, y + 44)
+    for i in range(1, 4):
+        pygame.draw.circle(scr, S.blend(S.BG, S.TEXT, 0.5 - i * 0.12), (c[0] + 9 * i, c[1] + 8 * i), 2)
+    pygame.draw.line(scr, S.TEXT, c, (c[0] - 14, c[1] - 26), 1)
+    pygame.draw.circle(scr, S.TEXT, c, 5)
+    pygame.draw.circle(scr, S.ACCENT, c, 13, 2)
+    box = pygame.Rect(x + 40, y + 2, 132, 56)
+    S.rrect(scr, box, S.SEL_BG, S.ACCENT, 6)
+    pygame.draw.line(scr, S.ACCENT, (c[0] + 10, c[1] - 6), (box.x, box.y + 30), 1)
+    for i, t in enumerate(["SKW3301", "110↓050 25", "SMX E175"]):
+        S.text(scr, t, (box.x + 8, box.y + 5 + i * 16), S.TEXT if i == 0 else S.ACCENT_SOFT, 14, 600 if i == 0 else 400, True)
 
 
 def _colors(scr, x, y, f):
-    rows = [(WHITE, "BLINKING", "handoff offered to you - accept it"),
-            ((120, 255, 140), "BRIGHT", "yours"),
-            (DIM, "DIM / HOLLOW", "handed off - no longer yours"),
-            (YELLOW, "YELLOW", "conflict predicted"),
-            (RED, "RED", "separation lost!"),
-            (AMBER, "AMBER DIAMOND", "real live traffic (display only)")]
-    for i, (c, a, b) in enumerate(rows):
-        scr.blit(f.render(f"{a:<14}", True, c), (x, y + i * 24))
-        scr.blit(f.render(b, True, GREEN), (x + 200, y + i * 24))
+    rows = [("ring", S.ACCENT, "BLUE + RINGS", "handoff offered to you - accept it"),
+            ("dot", S.TEXT, "WHITE DOT", "yours"),
+            ("hollow", S.FIX, "GREY CIRCLE", "handed off - no longer yours"),
+            ("dot", S.WARN, "YELLOW", "conflict predicted"),
+            ("dot", S.ALARM, "RED", "separation lost!"),
+            ("dia", S.LIVE, "AMBER DIAMOND", "real live traffic (display only)")]
+    for i, (kind, c, a, b) in enumerate(rows):
+        cy = y + i * 26 + 9
+        if kind == "dia":
+            pygame.draw.polygon(scr, c, [(x + 6, cy - 6), (x + 12, cy), (x + 6, cy + 6), (x, cy)], 2)
+        elif kind == "hollow":
+            pygame.draw.circle(scr, c, (x + 6, cy), 5, 1)
+        else:
+            pygame.draw.circle(scr, c, (x + 6, cy), 5)
+            if kind == "ring":
+                pygame.draw.circle(scr, c, (x + 6, cy), 10, 1)
+        S.text(scr, a, (x + 28, cy), c, 14, 600, anchor="midleft")
+        S.text(scr, b, (x + 210, cy), S.TEXT2, 14, anchor="midleft")
 
 
 def run(cfg, save_config=None):
     """Blocking guide loop. Returns False if the window was closed."""
     scr = pygame.display.get_surface()
     clock = pygame.time.Clock()
-    title_f, body_f, small_f = _font(30, True), _font(18), _font(15)
+    title_f, body_f, small_f = S.font(28, 700), _font(16), S.font(13)
     page = 0
     show_at_start = bool(cfg.get("show_howto", True))
     box = pygame.Rect(0, 0, 0, 0)
@@ -175,9 +190,13 @@ def run(cfg, save_config=None):
         scr.fill(BG)
         x0 = max(40, w // 2 - 480)
         title, lines = PAGES[page]
-        scr.blit(small_f.render(f"TRACON 2026  -  HOW TO PLAY    page {page + 1} / {len(PAGES)}", True, DIM), (x0, 30))
-        scr.blit(title_f.render(title, True, GREEN), (x0, 62))
-        pygame.draw.line(scr, DIM, (x0, 104), (min(w - 40, x0 + 960), 104), 1)
+        S.logo(scr, (x0 + 12, 38), 11)
+        scr.blit(small_f.render(f"TRACON 2026  ·  HOW TO PLAY  ·  page {page + 1} of {len(PAGES)}", True, DIM), (x0 + 32, 30))
+        dots_x = min(w - 40, x0 + 960) - len(PAGES) * 16
+        for i in range(len(PAGES)):
+            pygame.draw.circle(scr, S.ACCENT if i == page else S.CARD_LINE, (dots_x + i * 16, 38), 4)
+        scr.blit(title_f.render(title.title(), True, S.TEXT), (x0, 60))
+        pygame.draw.line(scr, S.LINE, (x0, 104), (min(w - 40, x0 + 960), 104), 1)
         y = 124
         for ln in lines:
             if ln == "@BLOCK":
@@ -188,15 +207,15 @@ def run(cfg, save_config=None):
                 y += 150
             else:
                 scr.blit(body_f.render(ln, True, GREEN), (x0, y))
-                y += 27
+                y += 26
         # footer
         fy = h - 70
-        pygame.draw.line(scr, DIM, (x0, fy - 12), (min(w - 40, x0 + 960), fy - 12), 1)
+        pygame.draw.line(scr, S.LINE, (x0, fy - 12), (min(w - 40, x0 + 960), fy - 12), 1)
         box = pygame.Rect(x0, fy, 22, 22)
-        pygame.draw.rect(scr, GREEN, box, 2)
+        S.rrect(scr, box, S.ACCENT if show_at_start else S.CHIP, S.ACCENT if show_at_start else S.CHIP_LINE, 5)
         if show_at_start:
-            pygame.draw.line(scr, GREEN, (box.x + 4, box.y + 11), (box.x + 9, box.y + 17), 3)
-            pygame.draw.line(scr, GREEN, (box.x + 9, box.y + 17), (box.x + 18, box.y + 4), 3)
+            pygame.draw.line(scr, S.ACCENT_DK, (box.x + 5, box.y + 11), (box.x + 9, box.y + 16), 3)
+            pygame.draw.line(scr, S.ACCENT_DK, (box.x + 9, box.y + 16), (box.x + 17, box.y + 6), 3)
         scr.blit(small_f.render("Show this guide when TRACON starts   (D)", True, GREEN), (x0 + 32, fy + 2))
         nav = "<- / ->  pages     ESC  skip     " + ("ENTER  start" if page == len(PAGES) - 1 else "ENTER  next")
         scr.blit(small_f.render(nav, True, DIM), (x0, fy + 32))

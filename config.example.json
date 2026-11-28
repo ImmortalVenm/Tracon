@@ -9,7 +9,6 @@
   "poll_s": 5,
   "fr24_token": "",
   "airspace": "airspaces/central_coast.json",
-  "display": "classic",
   "live_overlay": true,
   "fill_with_sim": true,
   "real_weather": true,

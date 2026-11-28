@@ -16,6 +16,10 @@ datas = [
     (os.path.join(ROOT, "tracon", "data", "us_airports.json.gz"), os.path.join("tracon", "data")),
     (os.path.join(ROOT, "README.md"), "."),
     (os.path.join(ROOT, "config.example.json"), "."),
+] + [
+    (os.path.join(ROOT, "tracon", "fonts", fn), os.path.join("tracon", "fonts"))
+    for fn in sorted(os.listdir(os.path.join(ROOT, "tracon", "fonts")))
+    if fn.endswith((".ttf", ".txt"))
 ]
 binaries = []
 hiddenimports = []
