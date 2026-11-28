@@ -1,0 +1,412 @@
+{
+ "name": "LOS ANGELES TRACON",
+ "note": "GAME DATA ONLY - NOT FOR NAVIGATION. Airports, runway ends and navaids from OurAirports (public domain, largely FAA-derived). Entry/exit gates are named after the nearest navaid. Press U in the menu to add real FAA fixes, airways and procedures.",
+ "source": {
+  "airports": "OurAirports"
+ },
+ "center": [
+  33.9425,
+  -118.408
+ ],
+ "radius_nm": 40,
+ "ceiling_ft": 17000,
+ "main_airport": "KLAX",
+ "airports": [
+  {
+   "id": "KLAX",
+   "name": "LOS ANGELES INTL",
+   "lat": 33.9425,
+   "lon": -118.408,
+   "elev": 125,
+   "weight": 6,
+   "runways": [
+    {
+     "id": "07L",
+     "lat": 33.93556,
+     "lon": -118.42209,
+     "course": 83.0,
+     "len_ft": 12894
+    },
+    {
+     "id": "25R",
+     "lat": 33.93988,
+     "lon": -118.37979,
+     "course": 263.0,
+     "len_ft": 12894
+    },
+    {
+     "id": "07R",
+     "lat": 33.93366,
+     "lon": -118.41907,
+     "course": 83.0,
+     "len_ft": 11095
+    },
+    {
+     "id": "25L",
+     "lat": 33.93737,
+     "lon": -118.3827,
+     "course": 263.0,
+     "len_ft": 11095
+    },
+    {
+     "id": "06R",
+     "lat": 33.94682,
+     "lon": -118.43469,
+     "course": 83.0,
+     "len_ft": 10859
+    },
+    {
+     "id": "24L",
+     "lat": 33.95047,
+     "lon": -118.39906,
+     "course": 263.0,
+     "len_ft": 10859
+    },
+    {
+     "id": "06L",
+     "lat": 33.94912,
+     "lon": -118.43119,
+     "course": 83.0,
+     "len_ft": 8926
+    },
+    {
+     "id": "24R",
+     "lat": 33.95211,
+     "lon": -118.40195,
+     "course": 263.0,
+     "len_ft": 8926
+    }
+   ]
+  },
+  {
+   "id": "KLGB",
+   "name": "LONG BEACH INTL",
+   "lat": 33.81652,
+   "lon": -118.14989,
+   "elev": 60,
+   "weight": 4,
+   "runways": [
+    {
+     "id": "12",
+     "lat": 33.82621,
+     "lon": -118.16155,
+     "course": 135.0,
+     "len_ft": 10000
+    },
+    {
+     "id": "30",
+     "lat": 33.80687,
+     "lon": -118.13816,
+     "course": 315.0,
+     "len_ft": 10000
+    },
+    {
+     "id": "08L",
+     "lat": 33.82277,
+     "lon": -118.16353,
+     "course": 90.0,
+     "len_ft": 6192
+    },
+    {
+     "id": "26R",
+     "lat": 33.8227,
+     "lon": -118.14316,
+     "course": 270.0,
+     "len_ft": 6192
+    },
+    {
+     "id": "08R",
+     "lat": 33.8139,
+     "lon": -118.16131,
+     "course": 90.0,
+     "len_ft": 3918
+    },
+    {
+     "id": "26L",
+     "lat": 33.81391,
+     "lon": -118.14844,
+     "course": 270.0,
+     "len_ft": 3918
+    }
+   ]
+  },
+  {
+   "id": "KBUR",
+   "name": "HOLLYWOOD BURBANK/BOB HOPE",
+   "lat": 34.20283,
+   "lon": -118.35805,
+   "elev": 778,
+   "weight": 4,
+   "runways": [
+    {
+     "id": "15",
+     "lat": 34.21234,
+     "lon": -118.36048,
+     "course": 167.0,
+     "len_ft": 6886
+    },
+    {
+     "id": "33",
+     "lat": 34.19391,
+     "lon": -118.35539,
+     "course": 347.0,
+     "len_ft": 6886
+    },
+    {
+     "id": "08",
+     "lat": 34.19792,
+     "lon": -118.36916,
+     "course": 91.0,
+     "len_ft": 5802
+    },
+    {
+     "id": "26",
+     "lat": 34.19765,
+     "lon": -118.34998,
+     "course": 271.0,
+     "len_ft": 5802
+    }
+   ]
+  },
+  {
+   "id": "KSNA",
+   "name": "JOHN WAYNE ORANGE CO INTL",
+   "lat": 33.67506,
+   "lon": -117.86928,
+   "elev": 56,
+   "weight": 4,
+   "runways": [
+    {
+     "id": "02L",
+     "lat": 33.66781,
+     "lon": -117.87385,
+     "course": 28.0,
+     "len_ft": 5700
+    },
+    {
+     "id": "20R",
+     "lat": 33.68165,
+     "lon": -117.86508,
+     "course": 208.0,
+     "len_ft": 5700
+    }
+   ]
+  },
+  {
+   "id": "KVNY",
+   "name": "VAN NUYS",
+   "lat": 34.2098,
+   "lon": -118.49,
+   "elev": 802,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "16R",
+     "lat": 34.21892,
+     "lon": -118.49126,
+     "course": 176.0,
+     "len_ft": 8001
+    },
+    {
+     "id": "34L",
+     "lat": 34.197,
+     "lon": -118.48919,
+     "course": 356.0,
+     "len_ft": 8001
+    },
+    {
+     "id": "16L",
+     "lat": 34.21899,
+     "lon": -118.49002,
+     "course": 176.0,
+     "len_ft": 4013
+    },
+    {
+     "id": "34R",
+     "lat": 34.20801,
+     "lon": -118.48898,
+     "course": 356.0,
+     "len_ft": 4013
+    }
+   ]
+  },
+  {
+   "id": "KSLI",
+   "name": "LOS ALAMITOS ARMY AIR FLD",
+   "lat": 33.79086,
+   "lon": -118.05034,
+   "elev": 32,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "04R",
+     "lat": 33.78377,
+     "lon": -118.06027,
+     "course": 55.0,
+     "len_ft": 7999
+    },
+    {
+     "id": "22L",
+     "lat": 33.79639,
+     "lon": -118.03866,
+     "course": 235.0,
+     "len_ft": 7999
+    },
+    {
+     "id": "04L",
+     "lat": 33.78531,
+     "lon": -118.06209,
+     "course": 54.0,
+     "len_ft": 5901
+    },
+    {
+     "id": "22R",
+     "lat": 33.79461,
+     "lon": -118.04616,
+     "course": 234.0,
+     "len_ft": 5901
+    }
+   ]
+  },
+  {
+   "id": "KHHR",
+   "name": "JACK NORTHROP FLD HAWTHORNE MUNI",
+   "lat": 33.9228,
+   "lon": -118.335,
+   "elev": 66,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "07",
+     "lat": 33.9225,
+     "lon": -118.343,
+     "course": 86.7,
+     "len_ft": 4884
+    },
+    {
+     "id": "25",
+     "lat": 33.9232,
+     "lon": -118.327,
+     "course": 266.7,
+     "len_ft": 4884
+    }
+   ]
+  },
+  {
+   "id": "KSMO",
+   "name": "SANTA MONICA MUNI",
+   "lat": 34.0158,
+   "lon": -118.451,
+   "elev": 170,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "03",
+     "lat": 34.01237,
+     "lon": -118.45541,
+     "course": 45.0,
+     "len_ft": 3500
+    },
+    {
+     "id": "21",
+     "lat": 34.01925,
+     "lon": -118.44727,
+     "course": 225.0,
+     "len_ft": 3500
+    }
+   ]
+  }
+ ],
+ "navaids": [
+  {
+   "id": "CMA",
+   "type": "VOR-DME",
+   "lat": 34.2125,
+   "lon": -119.094
+  },
+  {
+   "id": "ELB",
+   "type": "VOR-DME",
+   "lat": 33.676,
+   "lon": -117.731
+  },
+  {
+   "id": "FIM",
+   "type": "VORTAC",
+   "lat": 34.3567,
+   "lon": -118.881
+  },
+  {
+   "id": "LAX",
+   "type": "VORTAC",
+   "lat": 33.9331,
+   "lon": -118.432
+  },
+  {
+   "id": "LHS",
+   "type": "VORTAC",
+   "lat": 34.683,
+   "lon": -118.577
+  },
+  {
+   "id": "NTD",
+   "type": "TACAN",
+   "lat": 34.1233,
+   "lon": -119.122
+  },
+  {
+   "id": "PDZ",
+   "type": "VORTAC",
+   "lat": 33.9183,
+   "lon": -117.53
+  },
+  {
+   "id": "PMD",
+   "type": "VORTAC",
+   "lat": 34.6314,
+   "lon": -118.064
+  },
+  {
+   "id": "POM",
+   "type": "VORTAC",
+   "lat": 34.0784,
+   "lon": -117.787
+  },
+  {
+   "id": "RAL",
+   "type": "VOR",
+   "lat": 33.952,
+   "lon": -117.449
+  },
+  {
+   "id": "SLI",
+   "type": "VORTAC",
+   "lat": 33.7833,
+   "lon": -118.055
+  },
+  {
+   "id": "SMO",
+   "type": "VOR-DME",
+   "lat": 34.0102,
+   "lon": -118.457
+  },
+  {
+   "id": "SXC",
+   "type": "VORTAC",
+   "lat": 33.3751,
+   "lon": -118.42
+  },
+  {
+   "id": "VNY",
+   "type": "VOR-DME",
+   "lat": 34.2234,
+   "lon": -118.492
+  },
+  {
+   "id": "VTU",
+   "type": "VOR-DME",
+   "lat": 34.1151,
+   "lon": -119.049
+  }
+ ]
+}

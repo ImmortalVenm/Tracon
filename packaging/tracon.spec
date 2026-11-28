@@ -9,7 +9,11 @@ from PyInstaller.utils.hooks import collect_all
 ROOT = os.path.dirname(SPECPATH)          # noqa: F821  (SPECPATH is provided by PyInstaller)
 
 datas = [
-    (os.path.join(ROOT, "airspaces", "central_coast.json"), "airspaces"),
+    (os.path.join(ROOT, "airspaces", fn), "airspaces")
+    for fn in ("central_coast.json", "los_angeles.json", "san_francisco.json", "chicago.json",
+               "miami.json", "boston.json", "seattle.json")
+] + [
+    (os.path.join(ROOT, "tracon", "data", "us_airports.json.gz"), os.path.join("tracon", "data")),
     (os.path.join(ROOT, "README.md"), "."),
     (os.path.join(ROOT, "config.example.json"), "."),
 ]

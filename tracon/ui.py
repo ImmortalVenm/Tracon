@@ -5,8 +5,8 @@ from datetime import datetime, timezone
 
 import pygame
 
-from .aircraft import INCOMING, OWNED, HANDED
-from .geo import bearing
+from .aircraft import INCOMING, OWNED, HANDED, WAITING
+from .geo import bearing, move
 
 PANEL_W = 420
 BLOCK_W, BLOCK_H = 96, 42
@@ -28,7 +28,7 @@ THEMES = {
                    warn=(255, 220, 0), alarm=(255, 70, 70), panel=(14, 20, 32), sweep=(0, 0, 0),
                    sel=(0, 255, 140), cmd=(20, 28, 44)),
 }
-LOGCOL = {"green": "text", "yellow": "warn", "red": "alarm", "cyan": "incoming", "white": "own",
+LOGCOL = {"green": "text", "yellow": "warn", "red": "alarm", "cyan": "incoming", "white": "own", "grey": "dim",
           "amber": "live"}
 
 HELP = """COMMANDS  (type, then ENTER - callsign optional if an aircraft is selected)
@@ -40,7 +40,7 @@ HELP = """COMMANDS  (type, then ENTER - callsign optional if an aircraft is sele
   APP SBA 25           approach to another airport           APP        active runway
   ILS 30 / RNAV 30     a specific approach    RTE  resume route   DVIA / CVIA  descend/climb via
   DCT <fix> APP 30     "proceed direct X, cleared approach" - flies the published approach from X
-  X  expedite    GA  go around    HO  hand off    ACC  accept handoff
+  X  expedite    GA  go around    HO  hand off    ACC accept handoff / REL release a departure
   DB1-DB9   move the data block (keypad layout: 7 8 9 / 4 5 6 / 1 2 3),  DB5 = auto
   Combine: AAL123 ACC H250 D60 S210
 
@@ -50,14 +50,15 @@ MOUSE   left-click target/strip = select   right-click target = accept handoff
         SHIFT+click fix = direct to that fix     wheel = zoom    right-drag = pan
 KEYS    TAB next aircraft   UP/DOWN command history   ESC clear
         F1 help  F2 classic/modern scope  F3 live overlay  F4 map detail  F9 chart  F5 pause
-        F6/F7 slower/faster  F8 sound  HOME reset view  F11 fullscreen
+        F6/F7 slower/faster  F8 sound  HOME reset view  F11 fullscreen  F12 menu
 
 RULES   Keep 3 NM or 1000 FT between aircraft (2.5 NM on the same final).
-        Arrivals: vector to intercept the final (<= 30 deg is best), below the glideslope,
-        clear APP, then HO to tower once established.
-        Departures/overflights: climb to the exit altitude, route to the exit gate,
-        HO to center before they leave the circle.
-        Full step-by-step guide: G in the main menu.          F1 to close"""
+  CLASSIC (the 1990 manual): ARRIVALS - descend to the final approach fix altitude (SMX30F 019 on the
+        scope), turn within 30 deg of the final course, then APP: that hands it to the tower.
+        Off by >200 ft or >30 deg = missed approach.  DEPARTURES wait until you release them (ENTER).
+        HAND OFF to Center within 5 NM of the exit fix, at the strip's altitude/speed (e.g. COAST 120/280).
+        Every command costs 10, every minute of delay 20, each sweep in conflict 1,000.
+  RELAXED: APP to clear the approach, HO to the tower once established (LOC).        F1 to close"""
 
 
 class UI:
@@ -149,8 +150,8 @@ class UI:
                     sim.command(t)
                     self.history.append(t)
                     self.hist_i = len(self.history)
-                elif sim.selected and sim.selected.state == INCOMING:
-                    sim.command("ACC")
+                elif sim.selected and sim.selected.state in (INCOMING, WAITING):
+                    sim.command(f"{sim.selected.callsign} ACC")
                 self.text = ""
             elif k == pygame.K_BACKSPACE:
                 self.text = self.text[:-1]
@@ -195,7 +196,18 @@ class UI:
                     a.db_off = a.db_key = None
                 sim.say("data blocks: automatic placement", "cyan")
             elif k in (pygame.K_F5, pygame.K_PAUSE):
-                self.paused = not self.paused
+                if self.paused:
+                    self.paused = False
+                elif sim.S["pause"] and not sim.free_pause and not sim.over and sim.mode != "live-watch":
+                    if time.time() - getattr(self, "_pause_warn", 0) < 3:
+                        sim.pause_penalty()
+                        self.paused = True
+                    else:
+                        self._pause_warn = time.time()
+                        sim.say(f"Classic rules: pausing costs {sim.S['pause']:,} points (as in the original). "
+                                f"Press F5 again within 3 s to pause anyway, or slow time with F6.", "yellow")
+                else:
+                    self.paused = True
             elif k == pygame.K_F6:
                 self.speed = max(1, self.speed // 2)
             elif k == pygame.K_F7:
@@ -262,8 +274,8 @@ class UI:
 
     def cycle(self):
         sim = self.sim
-        lst = [a for a in sim.aircraft if not a.live and a.state in (INCOMING, OWNED)]
-        lst.sort(key=lambda a: (a.state != INCOMING, a.uid))
+        lst = [a for a in sim.aircraft if not a.live and a.state in (INCOMING, WAITING, OWNED)]
+        lst.sort(key=lambda a: ({INCOMING: 0, WAITING: 1}.get(a.state, 2), a.uid))
         if not lst:
             return
         if sim.selected in lst:
@@ -376,9 +388,11 @@ class UI:
         r = self.scope_rect()
         scr.set_clip(r)
         self.draw_map()
+        self.draw_weather()
         if self.theme_name == "classic":
             self.draw_sweep()
         self.draw_traffic()
+        self.draw_lesson()
         scr.set_clip(None)
         self.draw_panel()
         self.draw_cmd()
@@ -449,8 +463,22 @@ class UI:
                 p0 = (rw.thr_x + math.sin(a0) * (i - 1), rw.thr_y + math.cos(a0) * (i - 1))
                 p1 = (rw.thr_x + math.sin(a0) * i, rw.thr_y + math.cos(a0) * i)
                 pygame.draw.line(scr, t["dim"], self.to_px(*p0), self.to_px(*p1), 1)
+            if hasattr(rw, "faf_x"):              # ILS-style funnel to the final approach fix (TRACON II)
+                fl = move(rw.faf_x, rw.faf_y, rw.course + 90, 1.0)
+                fr = move(rw.faf_x, rw.faf_y, rw.course - 90, 1.0)
+                thr = self.to_px(rw.thr_x, rw.thr_y)
+                col = t["dim"] if ap.id not in self.sim.closed else t["alarm"]
+                pygame.draw.line(scr, col, thr, self.to_px(*fl), 1)
+                pygame.draw.line(scr, col, thr, self.to_px(*fr), 1)
+                fp = self.to_px(rw.faf_x, rw.faf_y)
+                pygame.draw.line(scr, col, (fp[0] - 4, fp[1]), (fp[0] + 4, fp[1]), 1)
+                pygame.draw.line(scr, col, (fp[0], fp[1] - 4), (fp[0], fp[1] + 4), 1)
+                if self.zoom >= 1.3 or self.detail >= 2:
+                    self.blit(f"{rw.faf_id} {rw.faf_alt // 100:03d}", (fp[0] + 6, fp[1] + 2), col, 11)
             px, py = self.to_px(ap.x, ap.y)
-            self.blit(f"{ap.id[1:]} {rw.id}", (px + 8, py + 6), t["dim"], 13)
+            name = ap.id[1:] if len(ap.id) == 4 and ap.id[0] == "K" else ap.id
+            closed = "  CLOSED" if ap.id in self.sim.closed else ""
+            self.blit(f"{name} {rw.id}{closed}", (px + 8, py + 6), t["alarm"] if closed else t["dim"], 13)
         seen = set()
         for f in sp.fixes.values():
             if f.kind in ("AIRPORT", "FIX", "ENRT", "EXIT") or id(f) in seen:
@@ -466,6 +494,37 @@ class UI:
                        for a in range(0, 360, 60)]
                 pygame.draw.polygon(scr, t["map"], pts, 1)
                 self.blit(f.id, (px + 8, py - 6), t["dim"], 12)
+
+    def draw_weather(self):
+        sim = self.sim
+        if not sim.storms:
+            return
+        s = self.scale()
+        surf = pygame.Surface(self.screen.get_size(), pygame.SRCALPHA)
+        for st in sim.storms:
+            c = self.to_px(st.x, st.y)
+            pygame.draw.circle(surf, (255, 200, 0, 45), c, int(st.r * s))
+            pygame.draw.circle(surf, (255, 90, 40, 70), c, int(st.r * s * 0.55))
+            pygame.draw.circle(surf, (255, 200, 0, 140), c, int(st.r * s), 1)
+        self.screen.blit(surf, (0, 0))
+
+    def draw_lesson(self):
+        les = self.sim.lesson
+        if les is None:
+            return
+        r = self.scope_rect()
+        lines = les.panel_lines(self.sim)
+        w = 560
+        h = 16 + 22 * len(lines)
+        box = pygame.Rect(r.x + 14, r.y + 14, w, h)
+        surf = pygame.Surface(box.size, pygame.SRCALPHA)
+        surf.fill((0, 20, 8, 220) if self.theme_name == "classic" else (12, 20, 32, 230))
+        self.screen.blit(surf, box.topleft)
+        pygame.draw.rect(self.screen, self.t["incoming"], box, 2)
+        for i, (txt, kind) in enumerate(lines):
+            col = {"title": self.t["incoming"], "done": self.t["dim"], "now": self.t["own"],
+                   "hint": self.t["warn"], "text": self.t["text"]}.get(kind, self.t["text"])
+            self.blit(txt, (box.x + 12, box.y + 8 + i * 22), col, 15, kind in ("title", "now"))
 
     def _dashed_poly(self, pts, col, dash):
         on = True
@@ -491,8 +550,8 @@ class UI:
     def draw_traffic(self):
         t, scr, sim = self.t, self.screen, self.sim
         blink = int(time.time() * 2) % 2 == 0
-        show = [a for a in sim.aircraft
-                if not (a.live and not (sim.mode == "live-watch" or sim.show_live_overlay))]
+        show = [a for a in sim.aircraft if a.state != WAITING
+                and not (a.live and not (sim.mode == "live-watch" or sim.show_live_overlay))]
         drawn = [(a, *self.to_px(a.disp_x, a.disp_y)) for a in show]
         offsets = self._block_offsets(drawn)
         self.block_rects = []
@@ -529,6 +588,8 @@ class UI:
             if vlen:
                 hr = math.radians(a.hdg)
                 pygame.draw.line(scr, col, (px, py), (px + math.sin(hr) * vlen, py - math.cos(hr) * vlen), 1)
+            if not sim.tag_visible(a):            # equipment failure: primary target only
+                continue
             # data block (auto-placed, or wherever you dragged it / put it with DB1-9)
             ox, oy = offsets[a.uid]
             brect = pygame.Rect(px + ox, py + oy, BLOCK_W, BLOCK_H)
@@ -551,14 +612,19 @@ class UI:
                 where = (a.dest.id[1:] if a.kind == "ARR" and a.dest else
                          a.exit_gate.id if a.exit_gate else "")
                 l3 = f"{where} {a.actype}"
-                if a.established:
+                if a.emer:
+                    l3 = ("MAYDAY " if a.emer["mayday"] else "EMR ") + a.emer["kind"]
+                elif a.req:
+                    l3 += " REQ"
+                elif a.established:
                     l3 += " LOC"
                 elif a.runway:
                     l3 += f" A{a.runway.id}"
             fs = 14
             self.blit(l1, (px + ox, py + oy), col, fs, a is sim.selected)
             self.blit(l2, (px + ox, py + oy + 14), col, fs)
-            self.blit(l3, (px + ox, py + oy + 28), col, fs)
+            l3col = t["alarm"] if a.emer else (t["warn"] if a.req else col)
+            self.blit(l3, (px + ox, py + oy + 28), l3col, fs)
             if a is sim.selected:
                 pygame.draw.circle(scr, t["sel"], (px, py), 12, 1)
                 if not a.live:
@@ -601,18 +667,22 @@ class UI:
         self.blit(sim.airspace.name, (x0 + 12, y), t["dim"], 14)
         y += 20
         m, s = divmod(int(sim.time), 60)
-        shift = f" / {int(sim.shift // 60)}:00" if sim.shift > 0 and sim.mode != "live-watch" else ""
+        shift = f" / {int(sim.shift // 60)}:00" if sim.shift > 0 and sim.mode != "live-watch" and not sim.classic else ""
+        if sim.classic and sim.mode == "classic":
+            shift = f"   {len(sim.schedule)} to come"
         self.blit(f"TIME {m:02d}:{s:02d}{shift}   x{self.speed}{'  PAUSED' if self.paused else ''}",
                   (x0 + 12, y), t["text"], 15)
         y += 20
         if sim.mode != "live-watch":
-            self.blit(f"SCORE {sim.score:>6}   {sim.rank()}", (x0 + 12, y), t["own"], 15, True)
+            eff = f" {sim.efficiency():.0%}" if sim.classic else ""
+            self.blit(f"SCORE {sim.score:>7,}{eff}  {sim.rank()}"[:46], (x0 + 12, y), t["own"], 15, True)
             y += 20
             st = sim.stats
             self.blit(f"LND {st['landed']}  DEP {st['departed']}  OVR {st['overflown']}  "
                       f"SEP {st['sep_errors']}  GA {st['go_arounds']}", (x0 + 12, y), t["dim"], 13)
             y += 18
-        mode = f"MODE {sim.mode.upper()}  LVL {sim.level}"
+        mode = (f"{sim.rules.upper()} RULES  {sim.weather.upper()}  PILOTS {sim.pilots.upper()}"
+                if sim.mode == "classic" else f"MODE {sim.mode.upper()}  LVL {sim.level}")
         self.blit(mode, (x0 + 12, y), t["dim"], 13)
         y += 17
         if sim.feed is not None:
@@ -636,31 +706,58 @@ class UI:
         y += 20
         self.strip_rects = []
         strips = [a for a in sim.aircraft if not a.live]
-        strips.sort(key=lambda a: ({INCOMING: 0, OWNED: 1, HANDED: 2}.get(a.state, 3), a.uid))
+        strips.sort(key=lambda a: (0 if a.emer else 1, {INCOMING: 0, WAITING: 1, OWNED: 2, HANDED: 3}.get(a.state, 4), a.uid))
         log_top = h - 230
         blink = int(time.time() * 2) % 2 == 0
+        pend = sim.pending() if sim.classic else []
+        if pend:
+            txt = "PENDING  " + "  ".join(f"{e['cs']} {e['kind']} {max(0, int(e['t'] - sim.time)) // 60}:"
+                                          f"{max(0, int(e['t'] - sim.time)) % 60:02d}" for e in pend[:3])
+            if len(pend) > 3:
+                txt += f"  +{len(pend) - 3}"
+            self.blit(txt[:54], (x0 + 12, y), t["dim"], 13)
+            y += 18
         for a in strips:
             if y > log_top - 40:
                 self.blit(f"+{len(strips) - len(self.strip_rects)} more", (x0 + 12, y), t["dim"], 13)
                 break
             rect = pygame.Rect(x0 + 8, y, PANEL_W - 16, 38)
-            col = (t["incoming"] if blink else t["dim"]) if a.state == INCOMING else \
+            col = (t["incoming"] if blink else t["dim"]) if a.state in (INCOMING, WAITING) else \
                 t["handed"] if a.state == HANDED else t["own"]
+            if a.state == WAITING and a.release_at is not None:
+                col = t["dim"]
             if a.conflict:
                 col = t["alarm"] if a.conflict == 2 else t["warn"]
+            if a.emer:
+                col = t["alarm"]
             pygame.draw.rect(scr, t["cmd"], rect)
             pygame.draw.rect(scr, t["sel"] if a is sim.selected else col, rect, 1)
             kind = {"ARR": "ARR", "DEP": "DEP", "OVR": "OVR"}[a.kind]
-            target = (f"{a.dest.id}" if a.kind == "ARR" and a.dest else
-                      f"{a.exit_gate.id} {getattr(a, 'exit_req', a.exit_gate.exit_alt) // 100:03d}+"
-                      if a.exit_gate else "")
+            if a.kind == "ARR" and a.dest:
+                target = a.dest.id
+            elif a.exit_gate:
+                req = getattr(a, 'exit_req', a.exit_gate.exit_alt) // 100
+                target = (f"{a.exit_gate.id} {req:03d}/{getattr(a, 'exit_spd', 0)}" if sim.classic
+                          else f"{a.exit_gate.id} {req:03d}+")
+            else:
+                target = ""
             mode = a.mode
             if a.mode == "RTE":
                 mode = a.route_name + (" DVIA" if a.via == "D" else " CVIA" if a.via == "C" else "")
-            st = {INCOMING: "HANDOFF - ACC", OWNED: mode, HANDED: "HANDED OFF"}.get(a.state, "")
+            st = {INCOMING: "HANDOFF - ENTER", OWNED: mode, HANDED: "HANDED OFF",
+                  WAITING: ("READY - ENTER TO RELEASE" if a.release_at is None else "RELEASED, ROLLING")}.get(a.state, "")
+            if a.emer:
+                left = int(a.emer["deadline"] - sim.time)
+                st = f"{'MAYDAY' if a.emer['mayday'] else 'EMERGENCY'} {a.emer['kind']} {max(0, left) // 60}:{max(0, left) % 60:02d}"
+            elif a.req:
+                st = "REQ " + a.req["text"][:26]
             self.blit(f"{a.callsign:<8} {a.actype:<4} {kind} {target}", (rect.x + 6, rect.y + 3), col, 14)
-            self.blit(f"{int(a.alt) // 100:03d}>{int(a.tgt_alt) // 100:03d}  H{int(a.hdg):03d}  "
-                      f"{int(a.spd):3d}KT  {st}", (rect.x + 6, rect.y + 20), t["dim"], 13)
+            if a.state == WAITING:
+                line2 = f"{a.origin.id} RWY {a.origin.active.id}   {st}"
+            else:
+                line2 = (f"{int(a.alt) // 100:03d}>{int(a.tgt_alt) // 100:03d}  H{int(a.hdg):03d}  "
+                         f"{int(a.spd):3d}KT  {st}")
+            self.blit(line2[:56], (rect.x + 6, rect.y + 20), t["alarm"] if a.emer else (t["warn"] if a.req else t["dim"]), 13)
             self.strip_rects.append((rect, a))
             y += 42
 
@@ -699,7 +796,7 @@ class UI:
         who = f"[{sel.callsign}] " if sel and not sel.live else ""
         cursor = "_" if int(time.time() * 2) % 2 else " "
         self.blit(f"> {who}{self.text}{cursor}", (14, r.y + 8), t["own"], 20, True)
-        hint = "F1 help | TAB next | ENTER on a blinking handoff = accept | e.g. H270 D50 S210 APP 30 HO"
+        hint = "F1 help | TAB next | ENTER = accept handoff / release departure | e.g. H270 D50 S210 APP HO"
         if sel and not sel.live:
             hint = (f"{sel.callsign} {sel.actype} {sel.kind}  ALT {int(sel.alt):,}  HDG {int(sel.hdg):03d}  "
                     f"SPD {int(sel.spd)}  SQK {sel.squawk}  " + hint[:40])
@@ -722,10 +819,11 @@ class UI:
         pygame.draw.rect(self.screen, t["panel"], box)
         pygame.draw.rect(self.screen, t["text"], box, 2)
         st = sim.stats
-        lines = [sim.over_reason, "", f"FINAL SCORE  {sim.score}", f"RATING       {sim.rank()}", "",
+        eff = f"   ({sim.efficiency():.0%} of the points available)" if sim.classic else ""
+        lines = [sim.over_reason, "", f"FINAL SCORE  {sim.score:,}{eff}", f"RATING       {sim.rank()}", "",
                  f"Arrivals landed {st['landed']}   Departures out {st['departed']}   Overflights {st['overflown']}",
                  f"Separation errors {st['sep_errors']}   Midair {st['midair']}   Go-arounds {st['go_arounds']}",
-                 f"Handoff errors {st['handoff_errors']}   Bad exits {st['exits_bad']}   Late accepts {st['accepted_late']}",
-                 "", "N = new shift      ESC = quit"]
+                 f"Handoff errors {st['handoff_errors']}   Near misses {st['near_miss']}   Commands {st['commands']}",
+                 ("Score not recorded (crash)." if sim.no_record else ""), "N = go again      ESC = menu"]
         for i, ln in enumerate(lines):
             self.blit(ln, (box.centerx, box.y + 22 + i * 30), t["text"], 22 if i < 4 else 16, i < 4, "midtop")

@@ -32,6 +32,8 @@ DEFAULTS = {
     "live_overlay": True, "fill_with_sim": True, "real_weather": True,
     "fallback_wind": [290, 10], "sound": True, "voice": False, "window": [1600, 960],
     "map_detail": 1, "chart_backdrop": False, "sectional": "Los Angeles", "show_howto": True,
+    "rules": "classic", "weather": "clear", "pilots": "perfect", "emergencies": "none", "equipment": "perfect",
+    "traffic_count": None, "traffic_minutes": 30,
 }
 
 
@@ -85,6 +87,7 @@ def build(cfg, audio=None):
         src = cfg["source"] = "sbs"
     feed = make_feed(cfg, sp.center, sp.radius) if src != "none" else None
     sim = Sim(sp, cfg, audio=audio, feed=feed, seed=cfg.get("seed"))
+    sim.set_wind(fw[0], fw[1] or 0)
     if src == "fr24" and feed is None:
         sim.say("FR24 needs an API token in config.json (fr24_token)", "red")
     return sim, wx
@@ -96,6 +99,9 @@ def apply_weather(sim, wx, ui=None):
     wx._applied = True
     if wx.winds:
         sim.airspace.set_wind(wx.winds)
+        main = sim.airspace.raw.get("main_airport") or sim.airspace.airports[0].id
+        mw = wx.winds.get(main) or next(iter(wx.winds.values()))
+        sim.set_wind(mw[0], mw[1])
         parts = [f"{k[1:]} {('VRB' if v[0] is None else f'{v[0]:03d}')}/{v[1]}" for k, v in wx.winds.items()]
         line = "WIND " + " ".join(parts)
         sim.say(f"METAR: {line}", "cyan")
@@ -160,154 +166,248 @@ def chart_update(cfg, name=None, chart_file=None, progress=print):
 
 # ---------------------------------------------------------------------- menu
 def menu(cfg):
+    """Main menu. Returns 'play', ('lesson', n), 'demo', or None to quit."""
     import pygame
+    from tracon import screens
+    from tracon.sim import LEVELS
     scr = pygame.display.get_surface()
     clock = pygame.time.Clock()
     name = pygame.font.match_font("consolas,dejavusansmono,liberationmono,couriernew,monospace")
     big = pygame.font.Font(name, 46) if name else pygame.font.Font(None, 52)
-    f = pygame.font.Font(name, 20) if name else pygame.font.Font(None, 26)
-    sm = pygame.font.Font(name, 15) if name else pygame.font.Font(None, 20)
+    f = pygame.font.Font(name, 19) if name else pygame.font.Font(None, 25)
+    sm = pygame.font.Font(name, 14) if name else pygame.font.Font(None, 19)
     green, dim, bg = (90, 255, 120), (0, 150, 60), (0, 8, 0)
     editing = None
     buf = ""
+
+    def progress_job(job):
+        lines = []
+
+        def prog(msg):
+            lines.append(str(msg))
+            scr.fill(bg)
+            for j, ln in enumerate(lines[-20:]):
+                scr.blit(sm.render(ln, True, green), (40, 40 + j * 22))
+            pygame.display.flip()
+            pygame.event.pump()
+        try:
+            job(cfg, progress=prog)
+            prog("Done - press any key")
+        except Exception as e:  # noqa: BLE001
+            prog(f"FAILED: {e}")
+            if job is faa_update:
+                prog("You can download CIFP_YYMMDD.zip yourself from the FAA CIFP page and run:")
+                prog("   python main.py --faa-update --cifp <path to the zip>")
+            else:
+                prog("Press V to try another sectional, or download the GEO-TIFF zip from the FAA")
+                prog("VFR charts page and run:  python main.py --chart-file <path to the zip>")
+            prog("Press any key")
+        while True:
+            e2 = pygame.event.wait()
+            if e2.type in (pygame.KEYDOWN, pygame.QUIT):
+                return
+
     while True:
         for ev in pygame.event.get():
             if ev.type == pygame.QUIT:
-                return False
+                return None
             if ev.type == pygame.TEXTINPUT and editing:
                 buf += ev.text
-            if ev.type == pygame.KEYDOWN:
-                if editing:
-                    if ev.key == pygame.K_RETURN:
-                        if editing == "sdr_host":
-                            cfg["sdr_host"] = buf.strip() or cfg["sdr_host"]
-                        elif editing == "fr24_token":
-                            cfg["fr24_token"] = buf.strip()
-                        editing = None
-                    elif ev.key == pygame.K_ESCAPE:
-                        editing = None
-                    elif ev.key == pygame.K_BACKSPACE:
-                        buf = buf[:-1]
-                    continue
-                k = ev.key
-                if k in (pygame.K_1, pygame.K_2, pygame.K_3):
-                    cfg["mode"] = MODES[k - pygame.K_1]
-                elif k in (pygame.K_LEFT, pygame.K_RIGHT):
-                    cfg["level"] = max(1, min(5, cfg["level"] + (1 if k == pygame.K_RIGHT else -1)))
-                elif k in (pygame.K_UP, pygame.K_DOWN):
-                    opts = [0, 15, 30, 45, 60, 90]
-                    i = opts.index(cfg["shift_minutes"]) if cfg["shift_minutes"] in opts else 2
-                    cfg["shift_minutes"] = opts[max(0, min(len(opts) - 1, i + (1 if k == pygame.K_UP else -1)))]
-                elif k == pygame.K_s:
-                    i = SOURCES.index(cfg["source"]) if cfg["source"] in SOURCES else 0
-                    cfg["source"] = SOURCES[(i + 1) % len(SOURCES)]
-                elif k == pygame.K_h:
-                    editing, buf = "sdr_host", cfg["sdr_host"]
-                elif k == pygame.K_t:
-                    editing, buf = "fr24_token", ""
-                elif k == pygame.K_d:
-                    cfg["display"] = "modern" if cfg["display"] == "classic" else "classic"
-                elif k == pygame.K_w:
-                    cfg["real_weather"] = not cfg["real_weather"]
-                elif k == pygame.K_g:
-                    from tracon import howto
-                    if not howto.run(cfg, save_config):
-                        return False
-                elif k == pygame.K_o:
-                    cfg["show_howto"] = not cfg.get("show_howto", True)
-                    save_config(cfg)
-                elif k == pygame.K_v:
-                    from tracon.charts import SECTIONALS
-                    i = SECTIONALS.index(cfg["sectional"]) if cfg["sectional"] in SECTIONALS else -1
-                    cfg["sectional"] = SECTIONALS[(i + 1) % len(SECTIONALS)]
-                elif k == pygame.K_a:
-                    files = paths.list_airspaces()
-                    cur = os.path.basename(cfg["airspace"])
-                    i = files.index(cur) if cur in files else -1
-                    cfg["airspace"] = os.path.join("airspaces", files[(i + 1) % len(files)])
-                elif k in (pygame.K_u, pygame.K_c):
-                    lines = []
-                    job = faa_update if k == pygame.K_u else chart_update
-
-                    def prog(msg):
-                        lines.append(str(msg))
-                        scr.fill(bg)
-                        for j, ln in enumerate(lines[-20:]):
-                            scr.blit(sm.render(ln, True, green), (40, 40 + j * 22))
-                        pygame.display.flip()
-                        pygame.event.pump()
-                    try:
-                        job(cfg, progress=prog)
-                        prog("Done - press any key")
-                    except Exception as e:  # noqa: BLE001
-                        prog(f"FAILED: {e}")
-                        if job is faa_update:
-                            prog("You can download CIFP_YYMMDD.zip yourself from the FAA CIFP page and run:")
-                            prog("   python main.py --faa-update --cifp <path to the zip>")
-                        else:
-                            prog("Press V to try another sectional, or download the GEO-TIFF zip from the FAA")
-                            prog("VFR charts page and run:  python main.py --chart-file <path to the zip>")
-                        prog("Press any key")
-                    waiting = True
-                    while waiting:
-                        for e2 in pygame.event.get():
-                            if e2.type in (pygame.KEYDOWN, pygame.QUIT):
-                                waiting = False
-                        clock.tick(30)
-                elif k in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                    save_config(cfg)
-                    return True
-                elif k == pygame.K_ESCAPE:
-                    return False
+            if ev.type != pygame.KEYDOWN:
+                continue
+            if editing:
+                if ev.key == pygame.K_RETURN:
+                    if editing == "sdr_host":
+                        cfg["sdr_host"] = buf.strip() or cfg["sdr_host"]
+                    elif editing == "fr24_token":
+                        cfg["fr24_token"] = buf.strip()
+                    editing = None
+                elif ev.key == pygame.K_ESCAPE:
+                    editing = None
+                elif ev.key == pygame.K_BACKSPACE:
+                    buf = buf[:-1]
+                continue
+            k = ev.key
+            if k in (pygame.K_1, pygame.K_2, pygame.K_3):
+                cfg["mode"] = MODES[k - pygame.K_1]
+            elif k in (pygame.K_LEFT, pygame.K_RIGHT):
+                cfg["level"] = max(1, min(5, cfg["level"] + (1 if k == pygame.K_RIGHT else -1)))
+                cfg["traffic_count"] = LEVELS[cfg["level"]][2]
+            elif k in (pygame.K_UP, pygame.K_DOWN):
+                opts = [0, 15, 30, 45, 60, 90]
+                i = opts.index(cfg["shift_minutes"]) if cfg["shift_minutes"] in opts else 2
+                cfg["shift_minutes"] = opts[max(0, min(len(opts) - 1, i + (1 if k == pygame.K_UP else -1)))]
+            elif k == pygame.K_a:
+                screens.airport_picker(cfg)
+                save_config(cfg)
+            elif k == pygame.K_r:
+                cfg["rules"] = "relaxed" if cfg.get("rules", "classic") == "classic" else "classic"
+            elif k == pygame.K_e:
+                screens.setup_screen(cfg)
+                save_config(cfg)
+            elif k == pygame.K_l:
+                choice = screens.lessons_menu()
+                if choice == "demo":
+                    return "demo"
+                if choice is not None:
+                    return ("lesson", choice)
+            elif k == pygame.K_p:
+                return "demo"
+            elif k == pygame.K_s:
+                i = SOURCES.index(cfg["source"]) if cfg["source"] in SOURCES else 0
+                cfg["source"] = SOURCES[(i + 1) % len(SOURCES)]
+            elif k == pygame.K_h:
+                editing, buf = "sdr_host", cfg["sdr_host"]
+            elif k == pygame.K_t:
+                editing, buf = "fr24_token", ""
+            elif k == pygame.K_d:
+                cfg["display"] = "modern" if cfg["display"] == "classic" else "classic"
+            elif k == pygame.K_g:
+                from tracon import howto
+                if not howto.run(cfg, save_config):
+                    return None
+            elif k == pygame.K_o:
+                cfg["show_howto"] = not cfg.get("show_howto", True)
+                save_config(cfg)
+            elif k == pygame.K_v:
+                from tracon.charts import SECTIONALS
+                i = SECTIONALS.index(cfg["sectional"]) if cfg["sectional"] in SECTIONALS else -1
+                cfg["sectional"] = SECTIONALS[(i + 1) % len(SECTIONALS)]
+            elif k in (pygame.K_u, pygame.K_c):
+                progress_job(faa_update if k == pygame.K_u else chart_update)
+            elif k in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                save_config(cfg)
+                return "play"
+            elif k == pygame.K_ESCAPE:
+                return None
         scr.fill(bg)
         w, h = scr.get_size()
-        y = 70
+        y = 40
         s = big.render("T R A C O N   2 0 2 6", True, green)
         scr.blit(s, s.get_rect(midtop=(w // 2, y)))
-        y += 70
+        y += 62
         s = sm.render(f"v{__version__}  -  approach control radar simulator  -  inspired by TRACON (Wesson International, 1988)", True, dim)
         scr.blit(s, s.get_rect(midtop=(w // 2, y)))
-        y += 40
+        y += 34
+        try:
+            with open(paths.resolve_airspace(cfg["airspace"]), "r", encoding="utf-8") as fh:
+                apname = json.load(fh).get("name", "")
+        except (OSError, json.JSONDecodeError):
+            apname = "?"
+        classic = cfg.get("rules", "classic") == "classic"
         src_note = {"none": "simulated traffic only", "sbs": f"your SDR via dump1090 SBS port {cfg['sbs_port']}",
                     "dump1090": f"your SDR via dump1090 web JSON port {cfg['http_port']}",
                     "airplanes.live": "free community feed (no key)", "adsb.lol": "free community feed (no key)",
                     "adsb.fi": "free community feed (no key)",
                     "fr24": "Flightradar24 API - token " + ("set" if cfg.get("fr24_token") else "MISSING (press T)")}
         rows = [
+            ("A      AIRPORT", apname[:22], "pick a sector, or type any US airport"),
             ("1/2/3  MODE", cfg["mode"].upper(), {"classic": "generated traffic, like the original",
                                                     "live-seed": "real aircraft become your traffic",
                                                     "live-watch": "watch real traffic on the scope"}[cfg["mode"]]),
-            ("<- ->  LEVEL", str(cfg["level"]), "traffic density 1-5"),
-            ("UP/DN  SHIFT", f"{cfg['shift_minutes']} min" if cfg["shift_minutes"] else "ENDLESS", ""),
+            ("R      RULES", cfg.get("rules", "classic").upper(), "CLASSIC = 1990 manual  ·  RELAXED = gentler"),
+            ("<- ->  LEVEL", f"{cfg['level']}  ({cfg.get('traffic_count') or LEVELS[cfg['level']][2]} aircraft)"
+             if classic else str(cfg["level"]), "traffic density 1-5 (fine-tune in SETUP)"),
+            ("E      SETUP", f"{cfg.get('weather', 'clear')[:5]}/{cfg.get('pilots', 'perfect')[:4]}/{cfg.get('emergencies', 'none')[:5]}".upper(),
+             "weather, wind, pilots, emergencies, equipment, traffic"),
+        ]
+        if not classic:
+            rows.append(("UP/DN  SHIFT", f"{cfg['shift_minutes']} min" if cfg["shift_minutes"] else "ENDLESS", ""))
+        rows += [
+            ("L      LESSONS", "1-6 + DEMO", "learn step by step, or watch the computer play (P)"),
             ("S      SOURCE", cfg["source"], src_note.get(cfg["source"], "")),
             ("H      SDR HOST", cfg["sdr_host"] if editing != "sdr_host" else buf + "_", "PC running dump1090"),
             ("T      FR24 TOKEN", ("*" * min(12, len(cfg.get("fr24_token", "")))) if editing != "fr24_token" else buf + "_", "optional, paid"),
-            ("D      DISPLAY", cfg["display"].upper(), "classic phosphor sweep / modern STARS-like"),
-            ("W      REAL WEATHER", "ON" if cfg["real_weather"] else "OFF", "METAR winds pick runways"),
-            ("A      AIRSPACE", os.path.splitext(os.path.basename(cfg["airspace"]))[0].replace("_tracon", "")[:16],
-             "FAA data" if cfg["airspace"].endswith("_faa.json") else "built-in (approx.)"),
-            ("U      UPDATE FAA DATA", "", "download current FAA CIFP: real fixes, SIDs, STARs, approaches"),
-            ("V      SECTIONAL", cfg["sectional"][:16], "which FAA VFR chart covers your airspace"),
-            ("C      GET CHART", "", "download + fit that sectional under the scope (F9 in game)"),
+            ("D      DISPLAY", cfg["display"].upper(), "classic phosphor sweep / modern"),
+            ("U      FAA DATA", "", "download current FAA CIFP for this airport: fixes, SIDs, STARs, approaches"),
+            ("V / C  CHART", cfg["sectional"][:16], "V = which FAA sectional, C = download it (F9 in game)"),
             ("G / O  HOW-TO GUIDE", "AT START " + ("ON" if cfg.get("show_howto", True) else "OFF"),
              "G = open the guide now,  O = show it at start on/off"),
         ]
+        x0 = max(30, w // 2 - 450)
         for key, val, note in rows:
-            scr.blit(f.render(f"{key:<18} {val:<16}", True, green), (w // 2 - 420, y))
-            scr.blit(sm.render(note, True, dim), (w // 2 + 110, y + 4))
-            y += 34
-        y += 20
-        s = f.render("ENTER = start shift      ESC = quit", True, green)
+            scr.blit(f.render(f"{key:<17} {val:<24}", True, green), (x0, y))
+            scr.blit(sm.render(note, True, dim), (x0 + 520, y + 4))
+            y += 31
+        y += 14
+        s = f.render("ENTER = start      L = lessons      P = demo      ESC = quit", True, green)
         scr.blit(s, s.get_rect(midtop=(w // 2, y)))
         pygame.display.flip()
         clock.tick(30)
 
 
 # ---------------------------------------------------------------------- main
+def play_session(cfg, audio, action):
+    """One session (shift, lesson or demo). Returns True to go back to the menu, False to quit."""
+    import pygame
+    from tracon.ui import UI
+    from tracon import lessons
+    from tracon.autopilot import AIController
+    while True:
+        scfg = dict(cfg)
+        lesson = None
+        ai = None
+        if isinstance(action, tuple):
+            scfg.update(lessons.LESSON_CFG)
+            lesson = lessons.LESSONS[action[1]]()
+        elif action == "demo":
+            scfg.update(lessons.LESSON_CFG, level=2, traffic_count=12, traffic_minutes=25, seed=11,
+                        airspace=cfg.get("airspace", lessons.LESSON_CFG["airspace"]))
+        sim, wx = build(scfg, audio)
+        if lesson is not None:
+            lesson.start(sim)
+        elif action == "demo":
+            lessons.Demo().start(sim)
+            ai = AIController(sim)
+        ui = UI(sim, scfg, audio)
+        ui.wx_line = "WIND fetching METAR..." if wx else f"WIND (sim) {scfg.get('fallback_wind')}"
+        clock = pygame.time.Clock()
+        saved = False
+        nxt = None
+        while nxt is None:
+            real_dt = min(0.1, clock.tick(60) / 1000.0)
+            for ev in pygame.event.get():
+                if ev.type == pygame.QUIT:
+                    nxt = "quit"
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F12:
+                    nxt = "menu"
+                elif sim.over and ev.type == pygame.KEYDOWN:
+                    if ev.key == pygame.K_n:
+                        nxt = "again"
+                    elif ev.key == pygame.K_ESCAPE:
+                        nxt = "menu"
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE and (lesson or ai) \
+                        and not ui.text and not ui.show_help:
+                    nxt = "menu"
+                else:
+                    ui.handle(ev)
+            apply_weather(sim, wx, ui)
+            if not ui.paused and not sim.over:
+                left = real_dt * ui.speed
+                while left > 1e-6:
+                    step = min(0.25, left)
+                    if ai is not None:
+                        ai.tick(step)
+                    sim.update(step)
+                    left -= step
+            ui.tick_sweep(real_dt)
+            ui.draw()
+            pygame.display.flip()
+            if sim.over and not saved:
+                saved = True
+                if lesson is None and ai is None and not sim.no_record:
+                    save_score(sim)
+        if not sim.over and lesson is None and ai is None and sim.mode != "live-watch" and sim.time > 60:
+            save_score(sim)
+        if sim.feed:
+            sim.feed.stop()
+        if nxt != "again":
+            return nxt != "quit"
+
+
 def run(cfg, show_menu=True):
     import pygame
     from tracon.audio import Audio
-    from tracon.ui import UI
     pygame.init()
     pygame.display.set_mode(tuple(cfg.get("window", [1600, 960])), pygame.RESIZABLE)
     pygame.display.set_caption(f"TRACON 2026  v{__version__}")
@@ -317,82 +417,25 @@ def run(cfg, show_menu=True):
         if not howto.run(cfg, save_config):
             pygame.quit()
             return
-    if show_menu and not menu(cfg):
-        pygame.quit()
-        return
     audio = Audio(enabled=cfg.get("sound", True), voice=cfg.get("voice", False))
     while True:
-        sim, wx = build(cfg, audio)
-        ui = UI(sim, cfg, audio)
-        ui.wx_line = "WIND fetching METAR..." if wx else f"WIND (sim) {cfg.get('fallback_wind')}"
-        clock = pygame.time.Clock()
-        saved = False
-        restart = False
-        running = True
-        while running:
-            real_dt = min(0.1, clock.tick(60) / 1000.0)
-            for ev in pygame.event.get():
-                if ev.type == pygame.QUIT:
-                    running = False
-                elif sim.over and ev.type == pygame.KEYDOWN:
-                    if ev.key == pygame.K_n:
-                        restart, running = True, False
-                    elif ev.key == pygame.K_ESCAPE:
-                        running = False
-                else:
-                    ui.handle(ev)
-            apply_weather(sim, wx, ui)
-            if not ui.paused and not sim.over:
-                left = real_dt * ui.speed
-                while left > 1e-6:
-                    step = min(0.25, left)
-                    sim.update(step)
-                    left -= step
-            ui.tick_sweep(real_dt)
-            ui.draw()
-            pygame.display.flip()
-            if sim.over and not saved:
-                saved = True
-                save_score(sim)
-        if not sim.over and sim.mode != "live-watch" and sim.time > 60:
-            save_score(sim)
-        if sim.feed:
-            sim.feed.stop()
-        if not restart:
+        action = menu(cfg) if show_menu else "play"
+        if action is None:
+            break
+        if not play_session(cfg, audio, action) or not show_menu:
             break
     pygame.quit()
 
 
 def headless_test(cfg, seconds):
-    """Run the simulation without graphics (CI / smoke test)."""
+    """Run the simulation without graphics, with the AI controller playing (smoke test)."""
+    from tracon.autopilot import AIController
     cfg = dict(cfg, real_weather=False)
     sim, _ = build(cfg)
+    ai = AIController(sim)
     t = 0.0
     while t < seconds and not sim.over:
-        # crude auto-controller so arrivals actually land in the test
-        for a in sim.aircraft:
-            if a.live:
-                continue
-            if a.state == "INCOMING":
-                sim.command(f"{a.callsign} ACC")
-            elif a.state == "OWNED" and a.kind == "ARR" and a.runway is None:
-                rw = a.dest.active
-                sim.command(f"{a.callsign} D{int((a.dest.elev + 3000) // 100) + 1} APP")
-                # put it on a 12 NM final directly (test shortcut)
-                from tracon.geo import move
-                a.x, a.y = move(rw.thr_x, rw.thr_y, rw.course + 180, 12)
-                a.hdg = a.tgt_hdg = rw.course
-                a.alt = rw.airport.elev + 12 * 318 - 200
-                a.tgt_alt = a.alt
-            elif a.state == "OWNED" and a.established:
-                sim.command(f"{a.callsign} HO")
-            elif a.state == "OWNED" and a.kind in ("DEP", "OVR"):
-                g = a.exit_gate
-                alt = max(getattr(a, "exit_req", g.exit_alt), int(a.tgt_alt)) // 100
-                if a.route:
-                    sim.command(f"{a.callsign} C{alt} HO")
-                else:
-                    sim.command(f"{a.callsign} C{alt} DCT {g.id} HO")
+        ai.tick(0.5)
         sim.update(0.5)
         t += 0.5
     return sim
@@ -415,6 +458,7 @@ def main():
     ap.add_argument("--chart", nargs="?", const="", metavar="SECTIONAL",
                     help='download an FAA sectional backdrop, e.g. --chart "Los Angeles"')
     ap.add_argument("--chart-file", help="use a sectional GEO-TIFF zip/tif you downloaded yourself")
+    ap.add_argument("--airport", metavar="CODE", help="build a sector around any US airport (e.g. KSBP) and use it")
     a = ap.parse_args()
     cfg = load_config()
     for k, v in (("mode", a.mode), ("level", a.level), ("source", a.source), ("sdr_host", a.host),
@@ -424,6 +468,14 @@ def main():
     if a.chart is not None or a.chart_file:
         print(chart_update(cfg, name=a.chart or None, chart_file=a.chart_file))
         return
+    if a.airport:
+        from tracon import sectors
+        out = sectors.save_sector(a.airport)
+        cfg["airspace"] = os.path.join("airspaces", os.path.basename(out))
+        save_config(cfg)
+        print(f"Built {out} - airspace set to {cfg['airspace']}")
+        if not a.test:
+            return
     if a.faa_update:
         out = faa_update(cfg, cifp_path=a.cifp, center=a.center, radius=a.radius, name=a.name)
         print(f"Airspace set to {out}")

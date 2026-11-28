@@ -162,6 +162,12 @@ class Fix:
     in_alt: int = 0
     exit_alt: int = 0
     bearing: float = 0.0
+    spawn_x: float = None      # where traffic first appears (gates: on the boundary)
+    spawn_y: float = None
+
+    def __post_init__(self):
+        if self.spawn_x is None:
+            self.spawn_x, self.spawn_y = self.x, self.y
 
 
 class Airspace:
@@ -233,6 +239,7 @@ class Airspace:
             self.fixes.setdefault(ap.id, Fix(ap.id, "AIRPORT", ap.x, ap.y))
             self.fixes.setdefault(ap.id[1:], self.fixes[ap.id])
 
+        self._approach_fixes()
         self.coast = [P(la, lo) for la, lo in d.get("coastline", [])]
         self.airways = [(w["name"], [P(p[1], p[2]) for p in w["pts"]]) for w in d.get("airways", [])]
         self.classes = [(s["cls"], s.get("name", ""), [P(p[0], p[1]) for p in s["pts"]])
@@ -266,7 +273,7 @@ class Airspace:
                 if f.id in used:
                     continue
                 r = math.hypot(f.x, f.y)
-                if r < self.radius * 0.6:
+                if r < self.radius * 0.6 or r > self.radius - 1.0:
                     continue
                 d_ = dist(f.x, f.y, bx, by)
                 if abs(angle_diff(bearing(0, 0, f.x, f.y), b)) < 20 and d_ < bd:
@@ -276,11 +283,40 @@ class Airspace:
                 used.add(best.id)
                 gb = bearing(0, 0, best.x, best.y)
                 gx, gy = move(0, 0, gb, self.radius - 1.0)
-                g = Fix(best.id, "GATE", gx, gy, in_alt, in_alt - 1000, gb)
-                self.gates.append(g)            # keep the real fix in self.fixes for DCT
-                self.fixes[f"{best.id}G"] = g
+                # the exit/entry fix IS the real fix (so "DCT VTU" goes exactly there);
+                # new traffic appears on the boundary in its direction
+                g = Fix(best.id, "GATE", best.x, best.y, in_alt, in_alt - 1000, gb, gx, gy)
+                self.gates.append(g)
             else:
                 self._add_gate(Fix(f"GATE{b // 45 + 1}", "GATE", bx, by, in_alt, in_alt - 1000, b))
+
+    def _approach_fixes(self):
+        """Final approach fix (FAF, ~5 NM) and intermediate fix (IF, ~10 NM) on every
+        runway's extended centreline. Named <airport><runway>F / I, e.g. SMX30F.
+        FAA data: the published approach's FAF position and altitude are used."""
+        for ap in self.airports:
+            for rw in ap.runways:
+                faf_d, faf_alt = 5.0, None
+                proc = ap.best_approach(rw) if ap.approaches else None
+                if proc is not None:
+                    for f in proc.build():
+                        if f.faf:
+                            along = ((f.x - rw.thr_x) * -math.sin(math.radians(rw.course)) +
+                                     (f.y - rw.thr_y) * -math.cos(math.radians(rw.course)))
+                            if 2.5 < along < 12:
+                                faf_d = along
+                                if f.alt and f.alt[1] and f.alt[1] > ap.elev + 500:
+                                    faf_alt = f.alt[1]
+                            break
+                if faf_alt is None:
+                    faf_alt = int(math.ceil((ap.elev + faf_d * 318) / 100.0) * 100)
+                rw.faf_dist, rw.faf_alt = faf_d, faf_alt
+                rw.faf_x, rw.faf_y = move(rw.thr_x, rw.thr_y, rw.course + 180, faf_d)
+                rw.if_x, rw.if_y = move(rw.thr_x, rw.thr_y, rw.course + 180, faf_d + 5)
+                base = f"{ap.id[1:] if len(ap.id) == 4 else ap.id}{rw.id}"
+                rw.faf_id, rw.if_id = base + "F", base + "I"
+                self.fixes.setdefault(rw.faf_id, Fix(rw.faf_id, "FAF", rw.faf_x, rw.faf_y))
+                self.fixes.setdefault(rw.if_id, Fix(rw.if_id, "IF", rw.if_x, rw.if_y))
 
     # ------------------------------------------------------------------ query
     def airport(self, ident: str):

@@ -1,0 +1,296 @@
+{
+ "name": "SEATTLE TRACON",
+ "note": "GAME DATA ONLY - NOT FOR NAVIGATION. Airports, runway ends and navaids from OurAirports (public domain, largely FAA-derived). Entry/exit gates are named after the nearest navaid. Press U in the menu to add real FAA fixes, airways and procedures.",
+ "source": {
+  "airports": "OurAirports"
+ },
+ "center": [
+  47.44794,
+  -122.31028
+ ],
+ "radius_nm": 40,
+ "ceiling_ft": 17000,
+ "main_airport": "KSEA",
+ "airports": [
+  {
+   "id": "KSEA",
+   "name": "SEATTLE\u2013TACOMA INTL",
+   "lat": 47.44794,
+   "lon": -122.31028,
+   "elev": 433,
+   "weight": 6,
+   "runways": [
+    {
+     "id": "16L",
+     "lat": 47.4638,
+     "lon": -122.308,
+     "course": 180.0,
+     "len_ft": 11901
+    },
+    {
+     "id": "34R",
+     "lat": 47.4312,
+     "lon": -122.308,
+     "course": 360.0,
+     "len_ft": 11901
+    },
+    {
+     "id": "16C",
+     "lat": 47.4638,
+     "lon": -122.311,
+     "course": 180.0,
+     "len_ft": 9426
+    },
+    {
+     "id": "34C",
+     "lat": 47.438,
+     "lon": -122.311,
+     "course": 360.0,
+     "len_ft": 9426
+    },
+    {
+     "id": "16R",
+     "lat": 47.4638,
+     "lon": -122.318,
+     "course": 180.0,
+     "len_ft": 8500
+    },
+    {
+     "id": "34L",
+     "lat": 47.4405,
+     "lon": -122.318,
+     "course": 360.0,
+     "len_ft": 8500
+    }
+   ]
+  },
+  {
+   "id": "KTCM",
+   "name": "MCCHORD AFB",
+   "lat": 47.1377,
+   "lon": -122.476,
+   "elev": 322,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "16",
+     "lat": 47.15153,
+     "lon": -122.47656,
+     "course": 180.0,
+     "len_ft": 10108
+    },
+    {
+     "id": "34",
+     "lat": 47.12382,
+     "lon": -122.47639,
+     "course": 360.0,
+     "len_ft": 10108
+    }
+   ]
+  },
+  {
+   "id": "KBFI",
+   "name": "KING CO INTL - BOEING FLD",
+   "lat": 47.52704,
+   "lon": -122.29995,
+   "elev": 21,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "14R",
+     "lat": 47.54055,
+     "lon": -122.31137,
+     "course": 140.0,
+     "len_ft": 10007
+    },
+    {
+     "id": "32L",
+     "lat": 47.51675,
+     "lon": -122.29125,
+     "course": 320.0,
+     "len_ft": 10007
+    },
+    {
+     "id": "14L",
+     "lat": 47.53802,
+     "lon": -122.30748,
+     "course": 140.0,
+     "len_ft": 3709
+    },
+    {
+     "id": "32R",
+     "lat": 47.5292,
+     "lon": -122.30002,
+     "course": 320.0,
+     "len_ft": 3709
+    }
+   ]
+  },
+  {
+   "id": "KPAE",
+   "name": "SEATTLE PAINE FLD INTL",
+   "lat": 47.9063,
+   "lon": -122.282,
+   "elev": 606,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "16R",
+     "lat": 47.92134,
+     "lon": -122.28587,
+     "course": 179.0,
+     "len_ft": 9010
+    },
+    {
+     "id": "34L",
+     "lat": 47.89664,
+     "lon": -122.28532,
+     "course": 359.0,
+     "len_ft": 9010
+    },
+    {
+     "id": "16L",
+     "lat": 47.90643,
+     "lon": -122.27171,
+     "course": 180.0,
+     "len_ft": 3004
+    },
+    {
+     "id": "34R",
+     "lat": 47.8982,
+     "lon": -122.27162,
+     "course": 360.0,
+     "len_ft": 3004
+    }
+   ]
+  },
+  {
+   "id": "KGRF",
+   "name": "GRAY ARMY AIR FLD",
+   "lat": 47.0792,
+   "lon": -122.581,
+   "elev": 300,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "15",
+     "lat": 47.0874,
+     "lon": -122.58354,
+     "course": 167.0,
+     "len_ft": 6124
+    },
+    {
+     "id": "33",
+     "lat": 47.071,
+     "lon": -122.578,
+     "course": 347.0,
+     "len_ft": 6124
+    }
+   ]
+  },
+  {
+   "id": "KPWT",
+   "name": "BREMERTON NATIONAL",
+   "lat": 47.4902,
+   "lon": -122.765,
+   "elev": 444,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "02",
+     "lat": 47.48333,
+     "lon": -122.77138,
+     "course": 33.0,
+     "len_ft": 6000
+    },
+    {
+     "id": "20",
+     "lat": 47.4972,
+     "lon": -122.758,
+     "course": 213.0,
+     "len_ft": 6000
+    }
+   ]
+  },
+  {
+   "id": "KTIW",
+   "name": "TACOMA NARROWS",
+   "lat": 47.26741,
+   "lon": -122.5773,
+   "elev": 294,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "17",
+     "lat": 47.2747,
+     "lon": -122.577,
+     "course": 187.0,
+     "len_ft": 5002
+    },
+    {
+     "id": "35",
+     "lat": 47.26114,
+     "lon": -122.57934,
+     "course": 7.0,
+     "len_ft": 5002
+    }
+   ]
+  },
+  {
+   "id": "KRNT",
+   "name": "RENTON MUNI",
+   "lat": 47.4931,
+   "lon": -122.216,
+   "elev": 32,
+   "weight": 1,
+   "runways": [
+    {
+     "id": "16",
+     "lat": 47.50048,
+     "lon": -122.21688,
+     "course": 174.0,
+     "len_ft": 5382
+    },
+    {
+     "id": "34",
+     "lat": 47.4858,
+     "lon": -122.21465,
+     "course": 354.0,
+     "len_ft": 5382
+    }
+   ]
+  }
+ ],
+ "navaids": [
+  {
+   "id": "CVV",
+   "type": "VOR-DME",
+   "lat": 48.2447,
+   "lon": -122.724
+  },
+  {
+   "id": "OLM",
+   "type": "VORTAC",
+   "lat": 46.9716,
+   "lon": -122.902
+  },
+  {
+   "id": "PAE",
+   "type": "VOR-DME",
+   "lat": 47.9198,
+   "lon": -122.278
+  },
+  {
+   "id": "SEA",
+   "type": "VORTAC",
+   "lat": 47.4354,
+   "lon": -122.31
+  },
+  {
+   "id": "TCM",
+   "type": "VORTAC",
+   "lat": 47.1477,
+   "lon": -122.475
+  }
+ ]
+}

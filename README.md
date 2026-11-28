@@ -1,8 +1,15 @@
-# TRACON 2026  (v1.1.2)
+# TRACON 2026  (v1.2.0)
 
 An approach-control radar game in the spirit of **TRACON (Wesson International, 1988)**, rebuilt for Windows 10/11 and Ubuntu, with optional real aircraft from your own SDR (dump1090) or free online ADS-B feeds.
 
-You work the **Central Coast TRACON** (Santa Maria, San Luis Obispo, Santa Barbara, Lompoc, Vandenberg, Paso Robles). Accept handoffs, vector arrivals onto final, climb departures out through the exit gates, and keep everyone 3 NM / 1,000 ft apart.
+Work the **Central Coast TRACON** (Santa Maria, San Luis Obispo, Santa Barbara, Lompoc, Vandenberg, Paso Robles), one of the original game's six sectors (Los Angeles, San Francisco, Chicago, Miami, Boston, Seattle), or **any US airport you type in**. Accept handoffs, line arrivals up for the tower, release and climb departures out through the exit fixes, and keep everyone 3 NM / 1,000 ft apart.
+
+**New in v1.2**
+- **Pick your airport** (menu key **A**): seven built-in sectors, or type any US airport code or name and a sector is built around it.
+- **Classic Rules** (key **R**) from the 1990 TRACON II manual: tower and Center handoff windows, departure release, the original scoring table, efficiency ratings.
+- **Session setup** (key **E**): number of aircraft and minutes, weather, wind, pilots, emergencies and radar equipment.
+- **Radio phraseology**: your commands and the pilots' readbacks in plain radio English.
+- **Six lessons** and a **self-playing demo** (keys **L** and **P**).
 
 > Game data only. Not for real navigation.
 
@@ -69,7 +76,31 @@ SkyVector and FltPlan.com show these same FAA charts. TRACON 2026 takes them str
 | 2 | **LIVE-SEED** | Real aircraft entering the area come to you as handoffs. Once you accept one, you control it. If live traffic is quiet, generated traffic fills in. |
 | 3 | **LIVE-WATCH** | Real traffic on the scope, display only. Separation alerts are shown, nothing is scored. |
 
-Other menu keys: `←/→` level 1-5 · `↑/↓` shift length · `S` traffic source · `H` SDR host · `T` FR24 token · `D` classic/modern scope · `W` real weather.
+Other menu keys: `A` airport · `R` rules · `E` setup · `L` lessons · `P` demo · `←/→` level 1-5 · `↑/↓` shift length (Relaxed rules) · `S` traffic source · `H` SDR host · `T` FR24 token · `D` classic/modern scope.
+
+### Choosing an airport (A)
+1. Press **A** in the menu.
+2. Pick a sector with **↑/↓** and **ENTER**, or type a code or name (for example `KSBP`, `FRESNO`, `DENVER`).
+3. Pick a search result and press **ENTER**. The program builds a 35-40 NM sector around it with its nearby airports, runways and VORs, and saves it so it appears in the list next time.
+
+Airport, runway and VOR positions come from OurAirports (public domain, sourced from FAA data). Exit fixes are generated automatically. For real fixes, airways and procedures, press **U** afterwards (FAA CIFP).
+
+### Classic vs Relaxed rules (R)
+- **CLASSIC** (default): a fixed number of aircraft over a set time. Arrivals are handed to the **tower** with `APP` near the final approach fix (the `+` on each funnel): within 200 ft of its altitude and 30° of the runway heading, or it's a missed approach. Departures wait for **release** (ENTER or `REL`). Exits are handed to **Center** within 5 NM of the exit fix at the requested altitude and speed. The session ends when all traffic is handled.
+- **RELAXED**: the v1.1 rules. Endless or timed shift, `APP` then `HO`, smaller penalties.
+
+### Setup (E)
+| Option | Choices |
+|---|---|
+| Aircraft / minutes | how many, and the time they arrive over (Classic) |
+| Weather | clear · minimums (missed approaches) · turbulent · stormy (moving storm cells; Center can be too busy) |
+| Pilots | perfect · average · lousy (missed calls, wrong readbacks, drifting) |
+| Emergencies | none · maybe · nightmare (fuel, engine, fire, closed airports) |
+| Equipment | perfect · unreliable (data blocks drop out) · off (blobs only) |
+| Wind | real METAR, or a direction and speed you choose |
+
+### Lessons and demo (L, P)
+Six short lessons on the Central Coast sector: radar contact, landing, releasing a departure, separation, overflights and requests, and an emergency. Pausing is free in lessons. **F12** goes back to the menu. The demo lets the computer work a shift. It isn't perfect: see if you can beat it.
 
 ---
 
@@ -147,36 +178,41 @@ If it is more than 600 ft high or not lined up inside 3 NM, it goes around.
 
 ## 7. Scoring
 
+### Classic rules (from the TRACON II manual)
 | Event | Points |
 |---|---|
-| Arrival lands | +100 |
-| Arrival lands without a handoff to tower | -25 |
-| Departure leaves at its exit gate, at or above the exit altitude, handed off | +100 |
-| Overflight leaves at its exit gate, at or above the exit altitude, handed off | +50 |
-| Separation lost | -50, then about -1 per second while it continues |
-| Midair collision | -1000 |
-| Go-around | -25 |
-| Handoff not accepted within 60 s | -25 |
-| No handoff before leaving | -100 |
-| Wrong exit gate | -50 |
-| Too low at exit | -50 |
-| Arrival leaves the airspace | -150 |
+| Arrival handed to the tower and landed | +800 |
+| Departure handed to Center correctly | +600 |
+| Overflight handed to Center correctly | +500 |
+| Bigger or military aircraft | +100 per step up the type list |
+| Each command you give | -10 |
+| Each minute an aircraft waits (handoff not accepted, departure not released) | -20 |
+| Pilot request granted / emergency landed | +30 / +500 |
+| Wrong speed / wrong altitude at handoff | -100 / -250 |
+| Center handoff error (late, missing, wrong place) | -500 |
+| Missed approach | -250 |
+| Arrival lost (leaves the airspace) | -1,500 |
+| Separation lost | -1,000 every radar sweep |
+| Near miss (under 1 NM and 1,000 ft) | -5,000 |
+| Pause (F5 twice) | -10,000 |
 
-If your score falls to -1000, you are **RELIEVED OF DUTY**.
+A midair collision ends the session and the score isn't recorded. Fall below minus 10,000 (or minus the session's best possible score, if bigger) and you are relieved of duty. Your rating is your **efficiency**: your score divided by the best score possible for that traffic. TRAINEE → DEVELOPMENTAL (25%) → CERTIFIED CONTROLLER (45%) → FULL PERFORMANCE LEVEL (65%) → SUPERVISOR (80%) → SEASONED VETERAN (92%).
 
-Ratings, lowest to highest: TRAINEE → DEVELOPMENTAL → CERTIFIED → FULL PERFORMANCE LEVEL → SUPERVISOR → TRACON MANAGER.
+### Relaxed rules
+Arrival +100, departure +100, overflight +50, smaller penalties, no command or pause cost. Below -1,000 you are relieved of duty. Ratings end at TRACON MANAGER.
 
-High scores are saved to `~/.tracon2026/scores.json`.
+Lessons and the demo are never saved. High scores are saved to `~/.tracon2026/scores.json`.
 
 ---
 
 ## 8. Customising
 - **`config.json`** is created the first time you start from the menu. `config.example.json` lists every option.
-- **New airspace:** copy `airspaces/central_coast.json`, edit the airports, runways, VORs and gates, then set `"airspace"` in config.json (or use `--airspace`).
+- **New airspace:** easiest is menu key **A** (type any US airport). By hand: copy `airspaces/central_coast.json`, edit the airports, runways, VORs and gates, then set `"airspace"` in config.json (or use `--airspace`).
 - **Real weather:** METAR winds from aviationweather.gov choose each airport's active runway. If it can't reach the site, it uses `fallback_wind`.
 - **Voice readbacks:** `pip install pyttsx3`, then set `"voice": true`. On Ubuntu it also needs `sudo apt install espeak-ng`.
 - **Command line:** `python main.py --no-menu --mode live-watch --source sbs --host 192.168.1.50`
-- **Self-test without graphics:** `python main.py --test 1800`
+- **Build an airport from the command line:** `python main.py --airport KSBP`
+- **Self-test without graphics:** `python main.py --test 1800` (the computer controller plays for 30 simulated minutes)
 
 ## 9. Building the Windows installer yourself
 1. Install **Python 3.10+** from python.org (tick "Add python.exe to PATH").
@@ -190,7 +226,9 @@ The script makes its own build environment (`.venv-build`), runs the self-test, 
 - **Built-in airspace:** airport, runway-end and VORTAC positions come from OurAirports (sourced from FAA data). The gate names (PASOS, KERNN and so on) are made up, and the coastline is a rough sketch. Press **U** for the real FAA version.
 - **FAA airspace:** procedures are simplified to fix-to-fix legs with their altitude and speed limits. Arcs, holds-in-lieu and missed approaches are not flown.
 - The chart backdrop uses only the main body of one sectional. The legend margins are not trimmed.
-- Wind aloft and terrain are not modelled.
+- Wind is one simple wind for the whole sector (1.5x stronger aloft). Terrain is not modelled.
+- Built airport sectors and the six original-style sectors use generated exit fixes and a generated final approach fix (5 NM, about 300 ft per mile). The FAA update (U) replaces them with the published ones.
+- The demo's computer controller is good but not perfect, especially in busy or stormy sessions.
 - The Windows installer is unsigned, so SmartScreen warns the first time it runs.
 - Live-seed only knows where each real aircraft is and how it is moving, not its filed flight plan. It guesses arrival, departure or overflight from altitude, climb or descent, and track.
 - The free feeds have no uptime guarantee and limit how often you can ask for data.

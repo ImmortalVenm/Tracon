@@ -1,0 +1,430 @@
+{
+ "name": "NORCAL TRACON - SAN FRANCISCO",
+ "note": "GAME DATA ONLY - NOT FOR NAVIGATION. Airports, runway ends and navaids from OurAirports (public domain, largely FAA-derived). Entry/exit gates are named after the nearest navaid. Press U in the menu to add real FAA fixes, airways and procedures.",
+ "source": {
+  "airports": "OurAirports"
+ },
+ "center": [
+  37.61981,
+  -122.37482
+ ],
+ "radius_nm": 40,
+ "ceiling_ft": 17000,
+ "main_airport": "KSFO",
+ "airports": [
+  {
+   "id": "KSFO",
+   "name": "SAN FRANCISCO INTL",
+   "lat": 37.61981,
+   "lon": -122.37482,
+   "elev": 13,
+   "weight": 6,
+   "runways": [
+    {
+     "id": "10L",
+     "lat": 37.62874,
+     "lon": -122.39341,
+     "course": 118.0,
+     "len_ft": 11870
+    },
+    {
+     "id": "28R",
+     "lat": 37.61354,
+     "lon": -122.35716,
+     "course": 298.0,
+     "len_ft": 11870
+    },
+    {
+     "id": "10R",
+     "lat": 37.6263,
+     "lon": -122.39312,
+     "course": 118.0,
+     "len_ft": 11381
+    },
+    {
+     "id": "28L",
+     "lat": 37.61172,
+     "lon": -122.35837,
+     "course": 298.0,
+     "len_ft": 11381
+    },
+    {
+     "id": "01R",
+     "lat": 37.60633,
+     "lon": -122.38106,
+     "course": 28.0,
+     "len_ft": 8660
+    },
+    {
+     "id": "19L",
+     "lat": 37.62735,
+     "lon": -122.36712,
+     "course": 208.0,
+     "len_ft": 8660
+    },
+    {
+     "id": "01L",
+     "lat": 37.6079,
+     "lon": -122.38295,
+     "course": 28.0,
+     "len_ft": 7650
+    },
+    {
+     "id": "19R",
+     "lat": 37.62648,
+     "lon": -122.37063,
+     "course": 208.0,
+     "len_ft": 7650
+    }
+   ]
+  },
+  {
+   "id": "KSJC",
+   "name": "MINETA SAN JOSE INTL",
+   "lat": 37.36245,
+   "lon": -121.92919,
+   "elev": 62,
+   "weight": 4,
+   "runways": [
+    {
+     "id": "12L",
+     "lat": 37.375,
+     "lon": -121.94,
+     "course": 139.0,
+     "len_ft": 11000
+    },
+    {
+     "id": "12R",
+     "lat": 37.3737,
+     "lon": -121.942,
+     "course": 138.8,
+     "len_ft": 11000
+    },
+    {
+     "id": "30L",
+     "lat": 37.351,
+     "lon": -121.917,
+     "course": 318.8,
+     "len_ft": 11000
+    },
+    {
+     "id": "30R",
+     "lat": 37.35226,
+     "lon": -121.91526,
+     "course": 319.0,
+     "len_ft": 11000
+    }
+   ]
+  },
+  {
+   "id": "KOAK",
+   "name": "OAKLAND SAN FRANCISCO BAY",
+   "lat": 37.72008,
+   "lon": -122.22118,
+   "elev": 9,
+   "weight": 4,
+   "runways": [
+    {
+     "id": "12",
+     "lat": 37.72006,
+     "lon": -122.24211,
+     "course": 130.0,
+     "len_ft": 10520
+    },
+    {
+     "id": "30",
+     "lat": 37.70149,
+     "lon": -122.21426,
+     "course": 310.0,
+     "len_ft": 10520
+    },
+    {
+     "id": "10R",
+     "lat": 37.7287,
+     "lon": -122.226,
+     "course": 112.0,
+     "len_ft": 6213
+    },
+    {
+     "id": "28L",
+     "lat": 37.7223,
+     "lon": -122.206,
+     "course": 292.0,
+     "len_ft": 6213
+    },
+    {
+     "id": "10L",
+     "lat": 37.7305,
+     "lon": -122.222,
+     "course": 112.0,
+     "len_ft": 5457
+    },
+    {
+     "id": "28R",
+     "lat": 37.72481,
+     "lon": -122.20471,
+     "course": 292.0,
+     "len_ft": 5457
+    },
+    {
+     "id": "15",
+     "lat": 37.7403,
+     "lon": -122.223,
+     "course": 165.0,
+     "len_ft": 3376
+    },
+    {
+     "id": "33",
+     "lat": 37.73136,
+     "lon": -122.21967,
+     "course": 345.0,
+     "len_ft": 3376
+    }
+   ]
+  },
+  {
+   "id": "KNUQ",
+   "name": "MOFFETT FEDERAL AIRFIELD",
+   "lat": 37.4161,
+   "lon": -122.049,
+   "elev": 32,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "14L",
+     "lat": 37.42892,
+     "lon": -122.05461,
+     "course": 158.0,
+     "len_ft": 9197
+    },
+    {
+     "id": "32R",
+     "lat": 37.40555,
+     "lon": -122.0426,
+     "course": 338.0,
+     "len_ft": 9197
+    },
+    {
+     "id": "14R",
+     "lat": 37.4252,
+     "lon": -122.055,
+     "course": 158.0,
+     "len_ft": 8121
+    },
+    {
+     "id": "32L",
+     "lat": 37.40459,
+     "lon": -122.04443,
+     "course": 338.0,
+     "len_ft": 8121
+    }
+   ]
+  },
+  {
+   "id": "KCCR",
+   "name": "BUCHANAN FLD",
+   "lat": 37.9897,
+   "lon": -122.057,
+   "elev": 26,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "01L",
+     "lat": 37.98195,
+     "lon": -122.06133,
+     "course": 24.0,
+     "len_ft": 5001
+    },
+    {
+     "id": "19R",
+     "lat": 37.99455,
+     "lon": -122.05441,
+     "course": 204.0,
+     "len_ft": 5001
+    },
+    {
+     "id": "14L",
+     "lat": 37.9965,
+     "lon": -122.059,
+     "course": 154.0,
+     "len_ft": 4602
+    },
+    {
+     "id": "32R",
+     "lat": 37.9852,
+     "lon": -122.05174,
+     "course": 334.0,
+     "len_ft": 4602
+    }
+   ]
+  },
+  {
+   "id": "KAPC",
+   "name": "NAPA CO",
+   "lat": 38.2132,
+   "lon": -122.281,
+   "elev": 35,
+   "weight": 1,
+   "runways": [
+    {
+     "id": "01L",
+     "lat": 38.20799,
+     "lon": -122.28529,
+     "course": 6.0,
+     "len_ft": 5930
+    },
+    {
+     "id": "19R",
+     "lat": 38.22321,
+     "lon": -122.27798,
+     "course": 186.0,
+     "len_ft": 5930
+    },
+    {
+     "id": "06",
+     "lat": 38.20771,
+     "lon": -122.28851,
+     "course": 77.0,
+     "len_ft": 5008
+    },
+    {
+     "id": "24",
+     "lat": 38.21087,
+     "lon": -122.27154,
+     "course": 257.0,
+     "len_ft": 5008
+    }
+   ]
+  },
+  {
+   "id": "KHWD",
+   "name": "HAYWARD EXECUTIVE",
+   "lat": 37.6592,
+   "lon": -122.122,
+   "elev": 52,
+   "weight": 1,
+   "runways": [
+    {
+     "id": "10R",
+     "lat": 37.662,
+     "lon": -122.13,
+     "course": 120.0,
+     "len_ft": 5694
+    },
+    {
+     "id": "28L",
+     "lat": 37.65426,
+     "lon": -122.11274,
+     "course": 300.0,
+     "len_ft": 5694
+    },
+    {
+     "id": "10L",
+     "lat": 37.66248,
+     "lon": -122.12726,
+     "course": 120.0,
+     "len_ft": 3108
+    },
+    {
+     "id": "28R",
+     "lat": 37.6582,
+     "lon": -122.118,
+     "course": 300.0,
+     "len_ft": 3108
+    }
+   ]
+  },
+  {
+   "id": "KLVK",
+   "name": "LIVERMORE MUNI",
+   "lat": 37.6934,
+   "lon": -121.82,
+   "elev": 400,
+   "weight": 1,
+   "runways": [
+    {
+     "id": "07L",
+     "lat": 37.69394,
+     "lon": -121.8294,
+     "course": 91.0,
+     "len_ft": 5253
+    },
+    {
+     "id": "25R",
+     "lat": 37.69379,
+     "lon": -121.81125,
+     "course": 271.0,
+     "len_ft": 5253
+    }
+   ]
+  }
+ ],
+ "navaids": [
+  {
+   "id": "CCR",
+   "type": "VOR-DME",
+   "lat": 38.0449,
+   "lon": -122.045
+  },
+  {
+   "id": "NUQ",
+   "type": "TACAN",
+   "lat": 37.4324,
+   "lon": -122.058
+  },
+  {
+   "id": "OAK",
+   "type": "VORTAC",
+   "lat": 37.7259,
+   "lon": -122.224
+  },
+  {
+   "id": "OSI",
+   "type": "VORTAC",
+   "lat": 37.3925,
+   "lon": -122.281
+  },
+  {
+   "id": "PYE",
+   "type": "VORTAC",
+   "lat": 38.0798,
+   "lon": -122.868
+  },
+  {
+   "id": "SAU",
+   "type": "VORTAC",
+   "lat": 37.8553,
+   "lon": -122.523
+  },
+  {
+   "id": "SFO",
+   "type": "VOR-DME",
+   "lat": 37.6195,
+   "lon": -122.374
+  },
+  {
+   "id": "SGD",
+   "type": "VORTAC",
+   "lat": 38.1794,
+   "lon": -122.373
+  },
+  {
+   "id": "SJC",
+   "type": "VOR-DME",
+   "lat": 37.3747,
+   "lon": -121.945
+  },
+  {
+   "id": "SUU",
+   "type": "TACAN",
+   "lat": 38.2456,
+   "lon": -121.945
+  },
+  {
+   "id": "TZZ",
+   "type": "VOR",
+   "lat": 38.3442,
+   "lon": -121.811
+  }
+ ]
+}

@@ -1,0 +1,524 @@
+{
+ "name": "CHICAGO TRACON",
+ "note": "GAME DATA ONLY - NOT FOR NAVIGATION. Airports, runway ends and navaids from OurAirports (public domain, largely FAA-derived). Entry/exit gates are named after the nearest navaid. Press U in the menu to add real FAA fixes, airways and procedures.",
+ "source": {
+  "airports": "OurAirports"
+ },
+ "center": [
+  41.9786,
+  -87.9048
+ ],
+ "radius_nm": 40,
+ "ceiling_ft": 17000,
+ "main_airport": "KORD",
+ "airports": [
+  {
+   "id": "KORD",
+   "name": "CHICAGO O'HARE INTL",
+   "lat": 41.9786,
+   "lon": -87.9048,
+   "elev": 680,
+   "weight": 6,
+   "runways": [
+    {
+     "id": "10L",
+     "lat": 41.969,
+     "lon": -87.9315,
+     "course": 90.0,
+     "len_ft": 13000
+    },
+    {
+     "id": "28R",
+     "lat": 41.9691,
+     "lon": -87.8837,
+     "course": 270.0,
+     "len_ft": 13000
+    },
+    {
+     "id": "09R",
+     "lat": 41.98389,
+     "lon": -87.93157,
+     "course": 90.0,
+     "len_ft": 11260
+    },
+    {
+     "id": "27L",
+     "lat": 41.9839,
+     "lon": -87.89015,
+     "course": 270.0,
+     "len_ft": 11260
+    },
+    {
+     "id": "09C",
+     "lat": 41.98831,
+     "lon": -87.93158,
+     "course": 90.0,
+     "len_ft": 11245
+    },
+    {
+     "id": "27C",
+     "lat": 41.98833,
+     "lon": -87.89021,
+     "course": 270.0,
+     "len_ft": 11245
+    },
+    {
+     "id": "10C",
+     "lat": 41.9657,
+     "lon": -87.9315,
+     "course": 90.0,
+     "len_ft": 10800
+    },
+    {
+     "id": "28C",
+     "lat": 41.9657,
+     "lon": -87.8918,
+     "course": 270.0,
+     "len_ft": 10800
+    },
+    {
+     "id": "04R",
+     "lat": 41.9533,
+     "lon": -87.8994,
+     "course": 42.0,
+     "len_ft": 8075
+    },
+    {
+     "id": "22L",
+     "lat": 41.9699,
+     "lon": -87.8798,
+     "course": 222.0,
+     "len_ft": 8075
+    },
+    {
+     "id": "04L",
+     "lat": 41.9817,
+     "lon": -87.9139,
+     "course": 39.0,
+     "len_ft": 7500
+    },
+    {
+     "id": "09L",
+     "lat": 42.00283,
+     "lon": -87.92667,
+     "course": 90.0,
+     "len_ft": 7500
+    },
+    {
+     "id": "10R",
+     "lat": 41.9572,
+     "lon": -87.9279,
+     "course": 90.0,
+     "len_ft": 7500
+    },
+    {
+     "id": "22R",
+     "lat": 41.9975,
+     "lon": -87.8964,
+     "course": 219.0,
+     "len_ft": 7500
+    },
+    {
+     "id": "27R",
+     "lat": 42.00283,
+     "lon": -87.89909,
+     "course": 270.0,
+     "len_ft": 7500
+    },
+    {
+     "id": "28L",
+     "lat": 41.95724,
+     "lon": -87.90029,
+     "course": 270.0,
+     "len_ft": 7500
+    }
+   ]
+  },
+  {
+   "id": "KMDW",
+   "name": "CHICAGO MIDWAY INTL",
+   "lat": 41.786,
+   "lon": -87.7524,
+   "elev": 620,
+   "weight": 4,
+   "runways": [
+    {
+     "id": "13L",
+     "lat": 41.7916,
+     "lon": -87.7611,
+     "course": 134.0,
+     "len_ft": 6522
+    },
+    {
+     "id": "31R",
+     "lat": 41.7792,
+     "lon": -87.7437,
+     "course": 314.0,
+     "len_ft": 6522
+    },
+    {
+     "id": "04R",
+     "lat": 41.7792,
+     "lon": -87.7593,
+     "course": 43.0,
+     "len_ft": 6445
+    },
+    {
+     "id": "22L",
+     "lat": 41.792,
+     "lon": -87.7431,
+     "course": 223.0,
+     "len_ft": 6445
+    },
+    {
+     "id": "04L",
+     "lat": 41.7814,
+     "lon": -87.7612,
+     "course": 43.0,
+     "len_ft": 5507
+    },
+    {
+     "id": "22R",
+     "lat": 41.7923,
+     "lon": -87.7473,
+     "course": 223.0,
+     "len_ft": 5507
+    },
+    {
+     "id": "13R",
+     "lat": 41.7881,
+     "lon": -87.7588,
+     "course": 134.0,
+     "len_ft": 3859
+    },
+    {
+     "id": "31L",
+     "lat": 41.7808,
+     "lon": -87.7486,
+     "course": 314.0,
+     "len_ft": 3859
+    }
+   ]
+  },
+  {
+   "id": "KGYY",
+   "name": "GARY/CHICAGO INTL",
+   "lat": 41.61709,
+   "lon": -87.41321,
+   "elev": 591,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "12",
+     "lat": 41.62421,
+     "lon": -87.42732,
+     "course": 124.0,
+     "len_ft": 8859
+    },
+    {
+     "id": "30",
+     "lat": 41.6106,
+     "lon": -87.4005,
+     "course": 304.0,
+     "len_ft": 8859
+    },
+    {
+     "id": "02",
+     "lat": 41.6123,
+     "lon": -87.4184,
+     "course": 21.2,
+     "len_ft": 3604
+    },
+    {
+     "id": "20",
+     "lat": 41.6215,
+     "lon": -87.4137,
+     "course": 201.2,
+     "len_ft": 3604
+    }
+   ]
+  },
+  {
+   "id": "KDPA",
+   "name": "DUPAGE",
+   "lat": 41.9078,
+   "lon": -88.2486,
+   "elev": 759,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "02L",
+     "lat": 41.894,
+     "lon": -88.2535,
+     "course": 14.0,
+     "len_ft": 7571
+    },
+    {
+     "id": "20R",
+     "lat": 41.9142,
+     "lon": -88.2468,
+     "course": 194.0,
+     "len_ft": 7571
+    },
+    {
+     "id": "02R",
+     "lat": 41.89336,
+     "lon": -88.24993,
+     "course": 14.0,
+     "len_ft": 6451
+    },
+    {
+     "id": "20L",
+     "lat": 41.91054,
+     "lon": -88.24419,
+     "course": 194.0,
+     "len_ft": 6451
+    },
+    {
+     "id": "10",
+     "lat": 41.9135,
+     "lon": -88.2585,
+     "course": 96.0,
+     "len_ft": 4750
+    },
+    {
+     "id": "28",
+     "lat": 41.9121,
+     "lon": -88.2411,
+     "course": 276.0,
+     "len_ft": 4750
+    },
+    {
+     "id": "15",
+     "lat": 41.91923,
+     "lon": -88.24575,
+     "course": 148.0,
+     "len_ft": 3399
+    },
+    {
+     "id": "33",
+     "lat": 41.91136,
+     "lon": -88.23905,
+     "course": 328.0,
+     "len_ft": 3399
+    }
+   ]
+  },
+  {
+   "id": "KPWK",
+   "name": "CHICAGO EXECUTIVE",
+   "lat": 42.11422,
+   "lon": -87.90149,
+   "elev": 647,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "16",
+     "lat": 42.1233,
+     "lon": -87.9071,
+     "course": 159.0,
+     "len_ft": 5001
+    },
+    {
+     "id": "34",
+     "lat": 42.1106,
+     "lon": -87.9004,
+     "course": 339.0,
+     "len_ft": 5001
+    },
+    {
+     "id": "12",
+     "lat": 42.1154,
+     "lon": -87.9071,
+     "course": 118.0,
+     "len_ft": 4415
+    },
+    {
+     "id": "30",
+     "lat": 42.1097,
+     "lon": -87.8928,
+     "course": 298.0,
+     "len_ft": 4415
+    }
+   ]
+  },
+  {
+   "id": "KDKB",
+   "name": "DEKALB TAYLOR MUNI",
+   "lat": 41.93632,
+   "lon": -88.70413,
+   "elev": 914,
+   "weight": 1,
+   "runways": [
+    {
+     "id": "02",
+     "lat": 41.92763,
+     "lon": -88.70678,
+     "course": 20.0,
+     "len_ft": 7026
+    },
+    {
+     "id": "20",
+     "lat": 41.9458,
+     "lon": -88.6982,
+     "course": 200.0,
+     "len_ft": 7026
+    },
+    {
+     "id": "09",
+     "lat": 41.929,
+     "lon": -88.7188,
+     "course": 90.0,
+     "len_ft": 4201
+    },
+    {
+     "id": "27",
+     "lat": 41.929,
+     "lon": -88.7033,
+     "course": 270.0,
+     "len_ft": 4201
+    }
+   ]
+  },
+  {
+   "id": "KARR",
+   "name": "AURORA MUNI",
+   "lat": 41.7719,
+   "lon": -88.4757,
+   "elev": 712,
+   "weight": 1,
+   "runways": [
+    {
+     "id": "09",
+     "lat": 41.7702,
+     "lon": -88.4854,
+     "course": 89.0,
+     "len_ft": 6501
+    },
+    {
+     "id": "27",
+     "lat": 41.7704,
+     "lon": -88.4615,
+     "course": 269.0,
+     "len_ft": 6501
+    },
+    {
+     "id": "15",
+     "lat": 41.78,
+     "lon": -88.4862,
+     "course": 146.7,
+     "len_ft": 5503
+    },
+    {
+     "id": "33",
+     "lat": 41.7674,
+     "lon": -88.4751,
+     "course": 326.7,
+     "len_ft": 5503
+    },
+    {
+     "id": "18",
+     "lat": 41.7766,
+     "lon": -88.4716,
+     "course": 180.0,
+     "len_ft": 3198
+    },
+    {
+     "id": "36",
+     "lat": 41.7678,
+     "lon": -88.4716,
+     "course": 360.0,
+     "len_ft": 3198
+    }
+   ]
+  },
+  {
+   "id": "KLOT",
+   "name": "LEWIS UNIVERSITY",
+   "lat": 41.6073,
+   "lon": -88.0962,
+   "elev": 679,
+   "weight": 1,
+   "runways": [
+    {
+     "id": "02",
+     "lat": 41.5992,
+     "lon": -88.1009,
+     "course": 14.0,
+     "len_ft": 6500
+    },
+    {
+     "id": "20",
+     "lat": 41.61656,
+     "lon": -88.09525,
+     "course": 194.0,
+     "len_ft": 6500
+    },
+    {
+     "id": "09",
+     "lat": 41.60804,
+     "lon": -88.10444,
+     "course": 90.0,
+     "len_ft": 5500
+    },
+    {
+     "id": "27",
+     "lat": 41.60863,
+     "lon": -88.08435,
+     "course": 270.0,
+     "len_ft": 5500
+    }
+   ]
+  }
+ ],
+ "navaids": [
+  {
+   "id": "BUU",
+   "type": "VOR-DME",
+   "lat": 42.6893,
+   "lon": -88.3018
+  },
+  {
+   "id": "CGT",
+   "type": "VORTAC",
+   "lat": 41.51,
+   "lon": -87.5715
+  },
+  {
+   "id": "DPA",
+   "type": "VOR-DME",
+   "lat": 41.8904,
+   "lon": -88.3502
+  },
+  {
+   "id": "ENW",
+   "type": "VOR-DME",
+   "lat": 42.5991,
+   "lon": -87.9317
+  },
+  {
+   "id": "EON",
+   "type": "VORTAC",
+   "lat": 41.2696,
+   "lon": -87.7911
+  },
+  {
+   "id": "HRK",
+   "type": "VOR-DME",
+   "lat": 42.7619,
+   "lon": -87.8144
+  },
+  {
+   "id": "JOT",
+   "type": "VORTAC",
+   "lat": 41.5464,
+   "lon": -88.3184
+  },
+  {
+   "id": "OBK",
+   "type": "VOR-DME",
+   "lat": 42.2215,
+   "lon": -87.9518
+  }
+ ]
+}

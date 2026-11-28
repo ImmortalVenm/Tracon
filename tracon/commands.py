@@ -90,7 +90,7 @@ def parse(sim, text, selected=None):
         nxt = toks[i + 1] if i + 1 < len(toks) else None
         if t in ("HO", "HANDOFF"):
             acts.append(("HO", None))
-        elif t in ("ACC", "ACCEPT", "OK"):
+        elif t in ("ACC", "ACCEPT", "OK", "REL", "RELEASE"):
             acts.append(("ACC", None))
         elif t in ("X", "EXP", "EXPEDITE"):
             acts.append(("EXP", None))
@@ -176,7 +176,7 @@ def _hdg(n):
 
 
 def _is_command(tok):
-    if tok in ("HO", "HANDOFF", "ACC", "ACCEPT", "OK", "X", "EXP", "EXPEDITE", "GA",
+    if tok in ("HO", "HANDOFF", "ACC", "ACCEPT", "OK", "REL", "RELEASE", "X", "EXP", "EXPEDITE", "GA",
                "DCT", "DIRECT", "PD", "HOLD", "RTE", "RESUME", "RON", "OWN", "DVIA", "CVIA",
                "DESCENDVIA", "CLIMBVIA") or tok in APP_WORDS:
         return True
