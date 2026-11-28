@@ -1,0 +1,26 @@
+{
+  "mode": "classic",
+  "level": 2,
+  "shift_minutes": 30,
+  "source": "none",
+  "sdr_host": "127.0.0.1",
+  "sbs_port": 30003,
+  "http_port": 8080,
+  "poll_s": 5,
+  "fr24_token": "",
+  "airspace": "airspaces/central_coast.json",
+  "display": "classic",
+  "live_overlay": true,
+  "fill_with_sim": true,
+  "real_weather": true,
+  "fallback_wind": [
+    290,
+    10
+  ],
+  "sound": true,
+  "voice": false,
+  "window": [
+    1600,
+    960
+  ]
+}

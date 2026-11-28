@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Personal settings (can contain your FR24 API token) - copy config.example.json instead
+config.json
+
+# Generated FAA data and downloads
+airspaces/*_faa.json
+*.part
+*.zip
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

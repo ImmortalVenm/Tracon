@@ -1,0 +1,5 @@
+pygame-ce>=2.4
+# optional: spoken pilot readbacks (set "voice": true in config.json)
+# pyttsx3>=2.90
+# optional: FAA sectional chart backdrop (the menu's C key installs it for you)
+# rasterio>=1.3

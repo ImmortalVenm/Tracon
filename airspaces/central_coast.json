@@ -1,0 +1,348 @@
+{
+ "name": "CENTRAL COAST TRACON",
+ "note": "GAME DATA ONLY - NOT FOR NAVIGATION. Airports, runway ends and VORTACs from OurAirports (public domain, sourced from FAA data). Gate fixes (5-letter names) are fictional and the coastline is a rough sketch. Press U in the menu (or run main.py --faa-update) to build a version with real FAA fixes, airways, airspace, SIDs, STARs and approaches.",
+ "center": [
+  34.95,
+  -120.35
+ ],
+ "radius_nm": 55,
+ "ceiling_ft": 17000,
+ "transition_alt_ft": 18000,
+ "airports": [
+  {
+   "id": "KSMX",
+   "name": "SANTA MARIA",
+   "lat": 34.898899,
+   "lon": -120.457001,
+   "elev": 261,
+   "weight": 4,
+   "runways": [
+    {
+     "id": "30",
+     "lat": 34.892625,
+     "lon": -120.445644,
+     "course": 316.0,
+     "len_ft": 8004
+    },
+    {
+     "id": "12",
+     "lat": 34.908282,
+     "lon": -120.464377,
+     "course": 136.0,
+     "len_ft": 8004
+    },
+    {
+     "id": "02",
+     "lat": 34.893394,
+     "lon": -120.467947,
+     "course": 36.0,
+     "len_ft": 5199
+    },
+    {
+     "id": "20",
+     "lat": 34.904948,
+     "lon": -120.45776,
+     "course": 216.0,
+     "len_ft": 5199
+    }
+   ]
+  },
+  {
+   "id": "KSBP",
+   "name": "SAN LUIS OBISPO",
+   "lat": 35.236801,
+   "lon": -120.641998,
+   "elev": 212,
+   "weight": 4,
+   "runways": [
+    {
+     "id": "29",
+     "lat": 35.232656,
+     "lon": -120.632787,
+     "course": 304.0,
+     "len_ft": 6101
+    },
+    {
+     "id": "11",
+     "lat": 35.242215,
+     "lon": -120.649567,
+     "course": 124.0,
+     "len_ft": 6101
+    }
+   ]
+  },
+  {
+   "id": "KSBA",
+   "name": "SANTA BARBARA",
+   "lat": 34.426201,
+   "lon": -119.839996,
+   "elev": 13,
+   "weight": 5,
+   "runways": [
+    {
+     "id": "25",
+     "lat": 34.427925,
+     "lon": -119.8346,
+     "course": 269.0,
+     "len_ft": 6037
+    },
+    {
+     "id": "07",
+     "lat": 34.427508,
+     "lon": -119.854663,
+     "course": 89.0,
+     "len_ft": 6037
+    },
+    {
+     "id": "15L",
+     "lat": 34.430789,
+     "lon": -119.840392,
+     "course": 166.0,
+     "len_ft": 4190
+    },
+    {
+     "id": "33R",
+     "lat": 34.419662,
+     "lon": -119.83696,
+     "course": 346.0,
+     "len_ft": 4190
+    },
+    {
+     "id": "15R",
+     "lat": 34.43055,
+     "lon": -119.84156,
+     "course": 166.0,
+     "len_ft": 4190
+    },
+    {
+     "id": "33L",
+     "lat": 34.419411,
+     "lon": -119.838122,
+     "course": 346.0,
+     "len_ft": 4190
+    }
+   ]
+  },
+  {
+   "id": "KLPC",
+   "name": "LOMPOC",
+   "lat": 34.6656,
+   "lon": -120.468002,
+   "elev": 88,
+   "weight": 1,
+   "runways": [
+    {
+     "id": "25",
+     "lat": 34.665501,
+     "lon": -120.459999,
+     "course": 271.0,
+     "len_ft": 4600
+    },
+    {
+     "id": "07",
+     "lat": 34.665699,
+     "lon": -120.474998,
+     "course": 91.0,
+     "len_ft": 4600
+    }
+   ]
+  },
+  {
+   "id": "KVBG",
+   "name": "VANDENBERG SFB",
+   "lat": 34.737301,
+   "lon": -120.584,
+   "elev": 369,
+   "weight": 1,
+   "runways": [
+    {
+     "id": "30",
+     "lat": 34.722401,
+     "lon": -120.567001,
+     "course": 317.0,
+     "len_ft": 15000
+    },
+    {
+     "id": "12",
+     "lat": 34.752291,
+     "lon": -120.601487,
+     "course": 137.0,
+     "len_ft": 15000
+    }
+   ]
+  },
+  {
+   "id": "KPRB",
+   "name": "PASO ROBLES",
+   "lat": 35.672901,
+   "lon": -120.626999,
+   "elev": 840,
+   "weight": 1,
+   "runways": [
+    {
+     "id": "31",
+     "lat": 35.667088,
+     "lon": -120.617716,
+     "course": 324.0,
+     "len_ft": 4701
+    },
+    {
+     "id": "01",
+     "lat": 35.666109,
+     "lon": -120.635577,
+     "course": 29.0,
+     "len_ft": 6008
+    },
+    {
+     "id": "19",
+     "lat": 35.680599,
+     "lon": -120.626,
+     "course": 209.0,
+     "len_ft": 6008
+    },
+    {
+     "id": "13",
+     "lat": 35.677502,
+     "lon": -120.626999,
+     "course": 144.0,
+     "len_ft": 4701
+    }
+   ]
+  }
+ ],
+ "navaids": [
+  {
+   "id": "GVO",
+   "type": "VORTAC",
+   "lat": 34.5313,
+   "lon": -120.091003
+  },
+  {
+   "id": "MQO",
+   "type": "VORTAC",
+   "lat": 35.2523,
+   "lon": -120.760002
+  },
+  {
+   "id": "PRB",
+   "type": "VORTAC",
+   "lat": 35.672401,
+   "lon": -120.626999
+  },
+  {
+   "id": "RZS",
+   "type": "VORTAC",
+   "lat": 34.509499,
+   "lon": -119.771004
+  }
+ ],
+ "gates": [
+  {
+   "id": "PASOS",
+   "bearing": 340,
+   "in_alt": 13000,
+   "exit_alt": 12000
+  },
+  {
+   "id": "KERNN",
+   "bearing": 40,
+   "in_alt": 15000,
+   "exit_alt": 14000
+  },
+  {
+   "id": "CUYMA",
+   "bearing": 80,
+   "in_alt": 14000,
+   "exit_alt": 13000
+  },
+  {
+   "id": "VNTRA",
+   "bearing": 120,
+   "in_alt": 12000,
+   "exit_alt": 11000
+  },
+  {
+   "id": "CHANL",
+   "bearing": 180,
+   "in_alt": 11000,
+   "exit_alt": 10000
+  },
+  {
+   "id": "OCEAN",
+   "bearing": 260,
+   "in_alt": 12000,
+   "exit_alt": 11000
+  },
+  {
+   "id": "COAST",
+   "bearing": 310,
+   "in_alt": 13000,
+   "exit_alt": 12000
+  }
+ ],
+ "coastline": [
+  [
+   35.67,
+   -121.29
+  ],
+  [
+   35.45,
+   -120.98
+  ],
+  [
+   35.37,
+   -120.87
+  ],
+  [
+   35.27,
+   -120.89
+  ],
+  [
+   35.18,
+   -120.74
+  ],
+  [
+   35.12,
+   -120.64
+  ],
+  [
+   34.97,
+   -120.65
+  ],
+  [
+   34.88,
+   -120.64
+  ],
+  [
+   34.75,
+   -120.62
+  ],
+  [
+   34.57,
+   -120.64
+  ],
+  [
+   34.45,
+   -120.47
+  ],
+  [
+   34.47,
+   -120.2
+  ],
+  [
+   34.43,
+   -119.9
+  ],
+  [
+   34.4,
+   -119.7
+  ],
+  [
+   34.38,
+   -119.47
+  ]
+ ],
+ "source": {
+  "airports": "OurAirports (ourairports.com) data, 2026-11-26"
+ }
+}
