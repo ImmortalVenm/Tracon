@@ -1,4 +1,4 @@
-# TRACON 2026  (v1.1)
+# TRACON 2026  (v1.1.1)
 
 An approach-control radar game in the spirit of **TRACON (Wesson International, 1988)**, rebuilt for Windows 10/11 and Ubuntu, with optional real aircraft from your own SDR (dump1090) or free online ADS-B feeds.
 
@@ -14,6 +14,13 @@ You work the **Central Coast TRACON** (Santa Maria, San Luis Obispo, Santa Barba
 1. Install Python 3.10 or newer from python.org. Tick **"Add python.exe to PATH"**.
 2. Unzip this folder.
 3. Double-click `run_windows.bat`. The first run installs pygame-ce, which takes about a minute.
+
+### Windows installer (no Python needed)
+1. Download `TRACON2026-Setup-<version>.exe` from the repo's **Releases** page.
+2. Run it. Windows may show **"Windows protected your PC"** because the installer isn't code-signed. Click **More info**, then **Run anyway**.
+3. Start **TRACON 2026** from the Start menu or the desktop.
+
+When installed this way, your settings, high scores and FAA downloads are kept in `C:\Users\<you>\.tracon2026\`. They stay there when you uninstall or upgrade.
 
 ### Ubuntu (ThinkPad T480 / Dell Latitude / Raspberry Pi)
 1. `sudo apt install python3-venv python3-pip`
@@ -168,10 +175,19 @@ High scores are saved to `~/.tracon2026/scores.json`.
 - **Command line:** `python main.py --no-menu --mode live-watch --source sbs --host 192.168.1.50`
 - **Self-test without graphics:** `python main.py --test 1800`
 
-## 9. Known limits
+## 9. Building the Windows installer yourself
+1. Install **Python 3.10+** from python.org (tick "Add python.exe to PATH").
+2. Install **Inno Setup** (free) from https://jrsoftware.org/isdl.php. Version 6 or 7 both work.
+3. Double-click `build_windows_installer.bat` in the TRACON folder.
+4. Wait a few minutes. When it finishes, it opens the `Output` folder with `TRACON2026-Setup-<version>.exe`.
+
+The script makes its own build environment (`.venv-build`), runs the self-test, packages the game with PyInstaller (`packaging/tracon.spec`) and wraps it with Inno Setup (`packaging/installer.iss`). The chart add-on (rasterio) and voice (pyttsx3) are included, which makes the installed program fairly large.
+
+## 10. Known limits
 - **Built-in airspace:** airport, runway-end and VORTAC positions come from OurAirports (sourced from FAA data). The gate names (PASOS, KERNN and so on) are made up, and the coastline is a rough sketch. Press **U** for the real FAA version.
 - **FAA airspace:** procedures are simplified to fix-to-fix legs with their altitude and speed limits. Arcs, holds-in-lieu and missed approaches are not flown.
 - The chart backdrop uses only the main body of one sectional. The legend margins are not trimmed.
 - Wind aloft and terrain are not modelled.
+- The Windows installer is unsigned, so SmartScreen warns the first time it runs.
 - Live-seed only knows where each real aircraft is and how it is moving, not its filed flight plan. It guesses arrival, departure or overflight from altitude, climb or descent, and track.
 - The free feeds have no uptime guarantee and limit how often you can ask for data.

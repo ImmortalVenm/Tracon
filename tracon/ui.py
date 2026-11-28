@@ -59,7 +59,8 @@ class UI:
         self.audio = audio
         flags = pygame.RESIZABLE
         self.screen = pygame.display.set_mode(tuple(cfg.get("window", [1600, 960])), flags)
-        pygame.display.set_caption("TRACON 2026 - " + sim.airspace.name)
+        from . import __version__
+        pygame.display.set_caption(f"TRACON 2026 v{__version__} - " + sim.airspace.name)
         self.theme_name = cfg.get("display", "classic")
         self.t = THEMES[self.theme_name]
         self.font_cache = {}

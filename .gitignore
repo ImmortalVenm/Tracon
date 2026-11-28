@@ -17,3 +17,9 @@ airspaces/*_faa.json
 Thumbs.db
 .vscode/
 .idea/
+
+# Windows installer build output
+.venv-build/
+build/
+dist/
+Output/
