@@ -13,10 +13,12 @@ INCOMING = "INCOMING"         # handoff offered to you, not yet accepted
 OWNED = "OWNED"
 HANDED = "HANDED"             # you handed it off
 DONE = "DONE"                 # landed / left / removed
+WAITING = "WAITING"           # departure on the ground waiting for your release (Classic rules)
 
 
 class Aircraft:
     _next_id = 1
+    WIND = (0.0, 0.0)             # wind aloft as a velocity (east, north) in knots, set by the sim
 
     def __init__(self, callsign, actype, kind, x, y, hdg, alt, spd):
         self.uid = Aircraft._next_id
@@ -73,6 +75,14 @@ class Aircraft:
         self.assigned_spd = None
         self.db_off = None            # data-block pixel offset set by dragging (None = auto)
         self.db_key = None            # data-block keypad position set with DB1-9
+        self.cmd_count = 0            # commands issued (Classic scoring: -10 each)
+        self.first_seen = 0.0         # sim time it became yours / appeared
+        self.req = None               # pilot request: dict(kind, value, text, since, last)
+        self.emer = None              # emergency: dict(kind, deadline, declared, ack, mayday)
+        self.no_climb = False         # engine / fuel trouble: can't climb or speed up
+        self.tag_off_until = 0.0      # equipment failure: data block missing until this time
+        self.release_at = None        # Classic departures: airborne at this sim time
+        self.potential = 0            # base + type points this aircraft is worth
         self.landed = False
         self.missed = False
         self.conflict_with = set()
@@ -217,8 +227,9 @@ class Aircraft:
         # -------- navigation -> target heading
         if self.mode == "DCT" and self.fix is not None:
             self.tgt_hdg = bearing(self.x, self.y, self.fix.x, self.fix.y)
-            if dist(self.x, self.y, self.fix.x, self.fix.y) < 1.0 and self.fix.kind != "GATE":
-                self.say(f"{self.callsign} passing {self.fix.id}, maintaining heading {int(self.hdg):03d}")
+            if dist(self.x, self.y, self.fix.x, self.fix.y) < 1.0:
+                if self.state != HANDED:
+                    self.say(f"{self.callsign} passing {self.fix.id}, maintaining heading {int(self.hdg):03d}")
                 self.mode = "HDG"
                 self.tgt_hdg = self.hdg
                 self.fix = None
@@ -255,6 +266,14 @@ class Aircraft:
             if not self.established:
                 crossed = self._last_xtk is not None and (self._last_xtk > 0) != (xtk > 0)
                 lead = max(0.3, self.spd / 3600.0 * 15)       # turn anticipation
+                if (self.mode == "HDG" and 0.5 < along < 30 and hd <= 30 and abs(xtk) >= lead
+                        and not crossed and abs(xtk) <= 6):
+                    # cleared on a heading that won't meet the final (e.g. parallel to it):
+                    # the pilot turns to a 30-degree intercept, like a real localizer capture
+                    conv = angle_diff(rw.course, self.tgt_hdg) * (1 if xtk > 0 else -1)
+                    if conv < 15:
+                        self.tgt_hdg = norm360(rw.course - math.copysign(30.0, xtk))
+                        self.turn_dir = 0
                 if 0.5 < along < 30 and hd <= 70 and (abs(xtk) < lead or crossed):
                     self.established = True
                     self.mode = "APP"
@@ -309,6 +328,8 @@ class Aircraft:
         mult = 1.5 if self.expedite else 1.0
         climb = self.climb * (0.7 if self.alt > 10000 else 1.0) * mult
         desc = self.descent * mult * (1.3 if gs_alt is not None else 1.0)
+        if self.no_climb and target > self.alt:
+            target = self.alt
         diff = target - self.alt
         if abs(diff) < 1:
             self.vs = 0.0
@@ -334,9 +355,14 @@ class Aircraft:
         acc = (1.5 if ds > 0 else 1.0) * dt
         self.spd = spd_t if abs(ds) <= acc else self.spd + math.copysign(acc, ds)
 
-        # -------- move (no wind aloft modelled: GS ~ IAS-ish)
-        gs = self.spd * (1 + self.alt / 1000.0 * 0.015)   # crude TAS gain
+        # -------- move: true airspeed along the heading, plus the wind
+        gs = self.spd * (1 + self.alt / 1000.0 * 0.015)   # crude TAS gain with altitude
         self.x, self.y = move(self.x, self.y, self.hdg, gs * dt / 3600.0)
+        wx, wy = Aircraft.WIND
+        if wx or wy:
+            k = 0.5 if self.alt < 3000 else 1.0
+            self.x += wx * k * dt / 3600.0
+            self.y += wy * k * dt / 3600.0
 
     def _go_around(self, why):
         rw = self.runway

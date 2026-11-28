@@ -1,0 +1,390 @@
+{
+ "name": "BOSTON TRACON",
+ "note": "GAME DATA ONLY - NOT FOR NAVIGATION. Airports, runway ends and navaids from OurAirports (public domain, largely FAA-derived). Entry/exit gates are named after the nearest navaid. Press U in the menu to add real FAA fixes, airways and procedures.",
+ "source": {
+  "airports": "OurAirports"
+ },
+ "center": [
+  42.36197,
+  -71.0079
+ ],
+ "radius_nm": 40,
+ "ceiling_ft": 17000,
+ "main_airport": "KBOS",
+ "airports": [
+  {
+   "id": "KBOS",
+   "name": "BOSTON LOGAN INTL",
+   "lat": 42.36197,
+   "lon": -71.0079,
+   "elev": 20,
+   "weight": 6,
+   "runways": [
+    {
+     "id": "15R",
+     "lat": 42.3743,
+     "lon": -71.0179,
+     "course": 135.0,
+     "len_ft": 10083
+    },
+    {
+     "id": "33L",
+     "lat": 42.3546,
+     "lon": -70.9916,
+     "course": 315.0,
+     "len_ft": 10083
+    },
+    {
+     "id": "04R",
+     "lat": 42.35106,
+     "lon": -71.0118,
+     "course": 20.0,
+     "len_ft": 10006
+    },
+    {
+     "id": "22L",
+     "lat": 42.37692,
+     "lon": -70.99929,
+     "course": 200.0,
+     "len_ft": 10006
+    },
+    {
+     "id": "04L",
+     "lat": 42.358,
+     "lon": -71.01434,
+     "course": 20.0,
+     "len_ft": 7864
+    },
+    {
+     "id": "22R",
+     "lat": 42.37832,
+     "lon": -71.00451,
+     "course": 200.0,
+     "len_ft": 7864
+    },
+    {
+     "id": "09",
+     "lat": 42.3558,
+     "lon": -71.0129,
+     "course": 77.0,
+     "len_ft": 7001
+    },
+    {
+     "id": "27",
+     "lat": 42.3602,
+     "lon": -70.9877,
+     "course": 257.0,
+     "len_ft": 7001
+    },
+    {
+     "id": "14",
+     "lat": 42.3566,
+     "lon": -71.0233,
+     "course": 125.0,
+     "len_ft": 5000
+    },
+    {
+     "id": "32",
+     "lat": 42.3486,
+     "lon": -71.0082,
+     "course": 305.0,
+     "len_ft": 5000
+    }
+   ]
+  },
+  {
+   "id": "KBED",
+   "name": "LAURENCE G HANSCOM FLD",
+   "lat": 42.47,
+   "lon": -71.289,
+   "elev": 133,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "11",
+     "lat": 42.4718,
+     "lon": -71.3004,
+     "course": 97.8,
+     "len_ft": 7011
+    },
+    {
+     "id": "29",
+     "lat": 42.4694,
+     "lon": -71.2746,
+     "course": 277.8,
+     "len_ft": 7011
+    },
+    {
+     "id": "05",
+     "lat": 42.4634,
+     "lon": -71.2969,
+     "course": 37.0,
+     "len_ft": 5107
+    },
+    {
+     "id": "23",
+     "lat": 42.4746,
+     "lon": -71.2854,
+     "course": 217.0,
+     "len_ft": 5107
+    }
+   ]
+  },
+  {
+   "id": "KBVY",
+   "name": "BEVERLY RGNL",
+   "lat": 42.5842,
+   "lon": -70.9165,
+   "elev": 107,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "16",
+     "lat": 42.5919,
+     "lon": -70.9219,
+     "course": 141.0,
+     "len_ft": 5001
+    },
+    {
+     "id": "34",
+     "lat": 42.58134,
+     "lon": -70.91015,
+     "course": 321.0,
+     "len_ft": 5001
+    },
+    {
+     "id": "09",
+     "lat": 42.57974,
+     "lon": -70.92476,
+     "course": 74.0,
+     "len_ft": 4755
+    },
+    {
+     "id": "27",
+     "lat": 42.5834,
+     "lon": -70.9076,
+     "course": 254.0,
+     "len_ft": 4755
+    }
+   ]
+  },
+  {
+   "id": "KLWM",
+   "name": "LAWRENCE MUNI",
+   "lat": 42.7172,
+   "lon": -71.1234,
+   "elev": 148,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "05",
+     "lat": 42.71069,
+     "lon": -71.12912,
+     "course": 38.0,
+     "len_ft": 5001
+    },
+    {
+     "id": "23",
+     "lat": 42.72148,
+     "lon": -71.11762,
+     "course": 218.0,
+     "len_ft": 5001
+    },
+    {
+     "id": "14",
+     "lat": 42.72099,
+     "lon": -71.12954,
+     "course": 123.0,
+     "len_ft": 3654
+    },
+    {
+     "id": "32",
+     "lat": 42.71572,
+     "lon": -71.11797,
+     "course": 303.0,
+     "len_ft": 3654
+    }
+   ]
+  },
+  {
+   "id": "KOWD",
+   "name": "NORWOOD MEMORIAL",
+   "lat": 42.1905,
+   "lon": -71.1729,
+   "elev": 49,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "17",
+     "lat": 42.1938,
+     "lon": -71.1779,
+     "course": 155.0,
+     "len_ft": 4007
+    },
+    {
+     "id": "35",
+     "lat": 42.1838,
+     "lon": -71.1716,
+     "course": 335.0,
+     "len_ft": 4007
+    },
+    {
+     "id": "10",
+     "lat": 42.1921,
+     "lon": -71.1785,
+     "course": 89.0,
+     "len_ft": 3995
+    },
+    {
+     "id": "28",
+     "lat": 42.1923,
+     "lon": -71.1638,
+     "course": 269.0,
+     "len_ft": 3995
+    }
+   ]
+  },
+  {
+   "id": "KASH",
+   "name": "NASHUA / BOIRE FLD",
+   "lat": 42.7817,
+   "lon": -71.5148,
+   "elev": 199,
+   "weight": 1,
+   "runways": [
+    {
+     "id": "14",
+     "lat": 42.78686,
+     "lon": -71.5235,
+     "course": 123.0,
+     "len_ft": 6000
+    },
+    {
+     "id": "32",
+     "lat": 42.77797,
+     "lon": -71.50469,
+     "course": 303.0,
+     "len_ft": 6000
+    }
+   ]
+  },
+  {
+   "id": "KFIT",
+   "name": "FITCHBURG MUNI",
+   "lat": 42.5541,
+   "lon": -71.759,
+   "elev": 348,
+   "weight": 1,
+   "runways": [
+    {
+     "id": "14",
+     "lat": 42.55826,
+     "lon": -71.76628,
+     "course": 129.0,
+     "len_ft": 5001
+    },
+    {
+     "id": "32",
+     "lat": 42.54943,
+     "lon": -71.75207,
+     "course": 309.0,
+     "len_ft": 5001
+    }
+   ]
+  },
+  {
+   "id": "KSFZ",
+   "name": "NORTH CENTRAL STATE",
+   "lat": 41.9208,
+   "lon": -71.4914,
+   "elev": 441,
+   "weight": 1,
+   "runways": [
+    {
+     "id": "05",
+     "lat": 41.9166,
+     "lon": -71.4958,
+     "course": 32.0,
+     "len_ft": 5000
+    },
+    {
+     "id": "23",
+     "lat": 41.9283,
+     "lon": -71.4861,
+     "course": 212.0,
+     "len_ft": 5000
+    },
+    {
+     "id": "15",
+     "lat": 41.9215,
+     "lon": -71.4959,
+     "course": 139.7,
+     "len_ft": 3211
+    },
+    {
+     "id": "33",
+     "lat": 41.9148,
+     "lon": -71.4882,
+     "course": 319.7,
+     "len_ft": 3211
+    }
+   ]
+  }
+ ],
+ "navaids": [
+  {
+   "id": "BOS",
+   "type": "VORTAC",
+   "lat": 42.3574,
+   "lon": -70.9895
+  },
+  {
+   "id": "FMH",
+   "type": "TACAN",
+   "lat": 41.6596,
+   "lon": -70.5139
+  },
+  {
+   "id": "GDM",
+   "type": "VORTAC",
+   "lat": 42.546,
+   "lon": -72.0582
+  },
+  {
+   "id": "LFV",
+   "type": "VOR-DME",
+   "lat": 42.0172,
+   "lon": -70.0373
+  },
+  {
+   "id": "LWM",
+   "type": "VOR-DME",
+   "lat": 42.7404,
+   "lon": -71.0948
+  },
+  {
+   "id": "MHT",
+   "type": "VOR-DME",
+   "lat": 42.8685,
+   "lon": -71.3695
+  },
+  {
+   "id": "PSM",
+   "type": "VORTAC",
+   "lat": 43.0845,
+   "lon": -70.832
+  },
+  {
+   "id": "PUT",
+   "type": "VOR-DME",
+   "lat": 41.9555,
+   "lon": -71.8441
+  },
+  {
+   "id": "PVD",
+   "type": "VORTAC",
+   "lat": 41.7243,
+   "lon": -71.4296
+  }
+ ]
+}

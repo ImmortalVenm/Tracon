@@ -2,8 +2,8 @@
  "name": "CENTRAL COAST TRACON",
  "note": "GAME DATA ONLY - NOT FOR NAVIGATION. Airports, runway ends and VORTACs from OurAirports (public domain, sourced from FAA data). Gate fixes (5-letter names) are fictional and the coastline is a rough sketch. Press U in the menu (or run main.py --faa-update) to build a version with real FAA fixes, airways, airspace, SIDs, STARs and approaches.",
  "center": [
-  34.95,
-  -120.35
+  34.8989,
+  -120.4575
  ],
  "radius_nm": 55,
  "ceiling_ft": 17000,
@@ -15,7 +15,7 @@
    "lat": 34.898899,
    "lon": -120.457001,
    "elev": 261,
-   "weight": 4,
+   "weight": 5,
    "runways": [
     {
      "id": "30",
@@ -344,5 +344,6 @@
  ],
  "source": {
   "airports": "OurAirports (ourairports.com) data, 2026-11-26"
- }
+ },
+ "main_airport": "KSMX"
 }

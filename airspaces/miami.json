@@ -1,0 +1,360 @@
+{
+ "name": "MIAMI TRACON",
+ "note": "GAME DATA ONLY - NOT FOR NAVIGATION. Airports, runway ends and navaids from OurAirports (public domain, largely FAA-derived). Entry/exit gates are named after the nearest navaid. Press U in the menu to add real FAA fixes, airways and procedures.",
+ "source": {
+  "airports": "OurAirports"
+ },
+ "center": [
+  25.79601,
+  -80.28975
+ ],
+ "radius_nm": 40,
+ "ceiling_ft": 17000,
+ "main_airport": "KMIA",
+ "airports": [
+  {
+   "id": "KMIA",
+   "name": "MIAMI INTL",
+   "lat": 25.79601,
+   "lon": -80.28975,
+   "elev": 8,
+   "weight": 6,
+   "runways": [
+    {
+     "id": "09",
+     "lat": 25.7861,
+     "lon": -80.3148,
+     "course": 87.0,
+     "len_ft": 13016
+    },
+    {
+     "id": "27",
+     "lat": 25.7877,
+     "lon": -80.2754,
+     "course": 267.0,
+     "len_ft": 13016
+    },
+    {
+     "id": "08R",
+     "lat": 25.8007,
+     "lon": -80.3014,
+     "course": 87.0,
+     "len_ft": 10506
+    },
+    {
+     "id": "26L",
+     "lat": 25.802,
+     "lon": -80.2695,
+     "course": 267.0,
+     "len_ft": 10506
+    },
+    {
+     "id": "12",
+     "lat": 25.7993,
+     "lon": -80.3023,
+     "course": 119.0,
+     "len_ft": 9360
+    },
+    {
+     "id": "30",
+     "lat": 25.7866,
+     "lon": -80.2775,
+     "course": 299.0,
+     "len_ft": 9360
+    },
+    {
+     "id": "08L",
+     "lat": 25.8029,
+     "lon": -80.3015,
+     "course": 87.4,
+     "len_ft": 8600
+    },
+    {
+     "id": "26R",
+     "lat": 25.804,
+     "lon": -80.2754,
+     "course": 267.4,
+     "len_ft": 8600
+    }
+   ]
+  },
+  {
+   "id": "KFLL",
+   "name": "FORT LAUDERDALE HOLLYWOOD INTL",
+   "lat": 26.0726,
+   "lon": -80.1527,
+   "elev": 9,
+   "weight": 4,
+   "runways": [
+    {
+     "id": "10L",
+     "lat": 26.0769,
+     "lon": -80.1665,
+     "course": 90.0,
+     "len_ft": 9000
+    },
+    {
+     "id": "28R",
+     "lat": 26.0768,
+     "lon": -80.1391,
+     "course": 270.0,
+     "len_ft": 9000
+    },
+    {
+     "id": "10R",
+     "lat": 26.06589,
+     "lon": -80.15835,
+     "course": 90.0,
+     "len_ft": 8000
+    },
+    {
+     "id": "28L",
+     "lat": 26.06574,
+     "lon": -80.13399,
+     "course": 270.0,
+     "len_ft": 8000
+    }
+   ]
+  },
+  {
+   "id": "KHST",
+   "name": "HOMESTEAD AIR RESERVE BASE",
+   "lat": 25.4886,
+   "lon": -80.3836,
+   "elev": 5,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "06",
+     "lat": 25.4785,
+     "lon": -80.3964,
+     "course": 49.0,
+     "len_ft": 11201
+    },
+    {
+     "id": "24",
+     "lat": 25.4986,
+     "lon": -80.3707,
+     "course": 229.0,
+     "len_ft": 11201
+    }
+   ]
+  },
+  {
+   "id": "KOPF",
+   "name": "MIAMI-OPA LOCKA EXECUTIVE",
+   "lat": 25.907,
+   "lon": -80.2784,
+   "elev": 8,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "09L",
+     "lat": 25.9126,
+     "lon": -80.2887,
+     "course": 87.0,
+     "len_ft": 8002
+    },
+    {
+     "id": "27R",
+     "lat": 25.9138,
+     "lon": -80.2644,
+     "course": 267.0,
+     "len_ft": 8002
+    },
+    {
+     "id": "12",
+     "lat": 25.9106,
+     "lon": -80.2888,
+     "course": 122.0,
+     "len_ft": 6800
+    },
+    {
+     "id": "30",
+     "lat": 25.9007,
+     "lon": -80.2712,
+     "course": 302.0,
+     "len_ft": 6800
+    },
+    {
+     "id": "09R",
+     "lat": 25.899,
+     "lon": -80.2852,
+     "course": 87.0,
+     "len_ft": 4309
+    },
+    {
+     "id": "27L",
+     "lat": 25.8997,
+     "lon": -80.2721,
+     "course": 267.0,
+     "len_ft": 4309
+    }
+   ]
+  },
+  {
+   "id": "KBCT",
+   "name": "BOCA RATON",
+   "lat": 26.3785,
+   "lon": -80.1077,
+   "elev": 13,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "05",
+     "lat": 26.3723,
+     "lon": -80.1144,
+     "course": 44.0,
+     "len_ft": 6276
+    },
+    {
+     "id": "23",
+     "lat": 26.3847,
+     "lon": -80.101,
+     "course": 224.0,
+     "len_ft": 6276
+    }
+   ]
+  },
+  {
+   "id": "KFXE",
+   "name": "FORT LAUDERDALE EXECUTIVE",
+   "lat": 26.1973,
+   "lon": -80.1707,
+   "elev": 13,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "09",
+     "lat": 26.1976,
+     "lon": -80.1809,
+     "course": 84.0,
+     "len_ft": 6002
+    },
+    {
+     "id": "27",
+     "lat": 26.1994,
+     "lon": -80.1627,
+     "course": 264.0,
+     "len_ft": 6002
+    },
+    {
+     "id": "13",
+     "lat": 26.1989,
+     "lon": -80.1739,
+     "course": 129.0,
+     "len_ft": 4000
+    },
+    {
+     "id": "31",
+     "lat": 26.192,
+     "lon": -80.1644,
+     "course": 309.0,
+     "len_ft": 4000
+    }
+   ]
+  },
+  {
+   "id": "KTMB",
+   "name": "MIAMI EXECUTIVE",
+   "lat": 25.6479,
+   "lon": -80.4328,
+   "elev": 8,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "09R",
+     "lat": 25.6429,
+     "lon": -80.4411,
+     "course": 87.0,
+     "len_ft": 6000
+    },
+    {
+     "id": "27L",
+     "lat": 25.6437,
+     "lon": -80.4229,
+     "course": 267.0,
+     "len_ft": 6000
+    },
+    {
+     "id": "09L",
+     "lat": 25.6526,
+     "lon": -80.4401,
+     "course": 87.0,
+     "len_ft": 5003
+    },
+    {
+     "id": "27R",
+     "lat": 25.6533,
+     "lon": -80.4249,
+     "course": 267.0,
+     "len_ft": 5003
+    },
+    {
+     "id": "13",
+     "lat": 25.6506,
+     "lon": -80.4408,
+     "course": 127.0,
+     "len_ft": 4001
+    },
+    {
+     "id": "31",
+     "lat": 25.6439,
+     "lon": -80.4311,
+     "course": 307.0,
+     "len_ft": 4001
+    }
+   ]
+  },
+  {
+   "id": "07FA",
+   "name": "OCEAN REEF CLUB",
+   "lat": 25.3254,
+   "lon": -80.2748,
+   "elev": 8,
+   "weight": 2,
+   "runways": [
+    {
+     "id": "05",
+     "lat": 25.3207,
+     "lon": -80.2792,
+     "course": 40.2,
+     "len_ft": 4500
+    },
+    {
+     "id": "23",
+     "lat": 25.3301,
+     "lon": -80.2704,
+     "course": 220.2,
+     "len_ft": 4500
+    }
+   ]
+  }
+ ],
+ "navaids": [
+  {
+   "id": "DHP",
+   "type": "VORTAC",
+   "lat": 25.8,
+   "lon": -80.349
+  },
+  {
+   "id": "FLL",
+   "type": "VOR-DME",
+   "lat": 26.0747,
+   "lon": -80.1525
+  },
+  {
+   "id": "HST",
+   "type": "TACAN",
+   "lat": 25.4895,
+   "lon": -80.3794
+  },
+  {
+   "id": "VKZ",
+   "type": "VOR-DME",
+   "lat": 25.7519,
+   "lon": -80.1544
+  }
+ ]
+}
