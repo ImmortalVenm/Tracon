@@ -31,7 +31,7 @@ DEFAULTS = {
     "fr24_token": "", "airspace": "airspaces/central_coast.json", "display": "classic",
     "live_overlay": True, "fill_with_sim": True, "real_weather": True,
     "fallback_wind": [290, 10], "sound": True, "voice": False, "window": [1600, 960],
-    "map_detail": 1, "chart_backdrop": False, "sectional": "Los Angeles",
+    "map_detail": 1, "chart_backdrop": False, "sectional": "Los Angeles", "show_howto": True,
 }
 
 
@@ -209,6 +209,13 @@ def menu(cfg):
                     cfg["display"] = "modern" if cfg["display"] == "classic" else "classic"
                 elif k == pygame.K_w:
                     cfg["real_weather"] = not cfg["real_weather"]
+                elif k == pygame.K_g:
+                    from tracon import howto
+                    if not howto.run(cfg, save_config):
+                        return False
+                elif k == pygame.K_o:
+                    cfg["show_howto"] = not cfg.get("show_howto", True)
+                    save_config(cfg)
                 elif k == pygame.K_v:
                     from tracon.charts import SECTIONALS
                     i = SECTIONALS.index(cfg["sectional"]) if cfg["sectional"] in SECTIONALS else -1
@@ -282,6 +289,8 @@ def menu(cfg):
             ("U      UPDATE FAA DATA", "", "download current FAA CIFP: real fixes, SIDs, STARs, approaches"),
             ("V      SECTIONAL", cfg["sectional"][:16], "which FAA VFR chart covers your airspace"),
             ("C      GET CHART", "", "download + fit that sectional under the scope (F9 in game)"),
+            ("G / O  HOW-TO GUIDE", "AT START " + ("ON" if cfg.get("show_howto", True) else "OFF"),
+             "G = open the guide now,  O = show it at start on/off"),
         ]
         for key, val, note in rows:
             scr.blit(f.render(f"{key:<18} {val:<16}", True, green), (w // 2 - 420, y))
@@ -303,6 +312,11 @@ def run(cfg, show_menu=True):
     pygame.display.set_mode(tuple(cfg.get("window", [1600, 960])), pygame.RESIZABLE)
     pygame.display.set_caption(f"TRACON 2026  v{__version__}")
     pygame.key.start_text_input()
+    if show_menu and cfg.get("show_howto", True):
+        from tracon import howto
+        if not howto.run(cfg, save_config):
+            pygame.quit()
+            return
     if show_menu and not menu(cfg):
         pygame.quit()
         return

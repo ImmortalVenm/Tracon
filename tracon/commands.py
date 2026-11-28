@@ -18,6 +18,7 @@ abbreviated to any unique prefix or the flight number (e.g. "123" for AAL123).
   DVIA / CVIA        descend via / climb via the route's published altitudes
   X                  expedite climb/descent
   GA                 go around
+  DB9                move the data block (keypad 1-9 directions, 5 = automatic)
   HO                 hand off (to tower for arrivals, to center for departures/overflights)
   ACC                accept an incoming handoff
 """
@@ -55,7 +56,7 @@ def split_tokens(text):
     out, i = [], 0
     while i < len(raw):
         t = raw[i]
-        if t in ("H", "L", "R", "A", "C", "D", "S") and i + 1 < len(raw) and raw[i + 1].isdigit():
+        if t in ("H", "L", "R", "A", "C", "D", "S", "DB") and i + 1 < len(raw) and raw[i + 1].isdigit():
             out.append(t + raw[i + 1])
             i += 2
             continue
@@ -154,6 +155,10 @@ def parse(sim, text, selected=None):
                 if not 1000 <= alt <= sim.airspace.ceiling:
                     raise CommandError(f"altitude must be 1000-{sim.airspace.ceiling}")
                 acts.append(("ALT", alt))
+            elif verb == "DB":
+                if not 1 <= num <= 9:
+                    raise CommandError("DB needs 1-9 (keypad layout, 5 = automatic)")
+                acts.append(("DB", num))
             elif verb == "S":
                 if not 60 <= num <= 350:
                     raise CommandError("speed must be 60-350")
@@ -176,4 +181,4 @@ def _is_command(tok):
                "DESCENDVIA", "CLIMBVIA") or tok in APP_WORDS:
         return True
     m = TOKEN_RE.match(tok)
-    return bool(m and m.group(1) in ("H", "L", "R", "A", "C", "D", "S", "TL", "TR", "CM", "DM"))
+    return bool(m and m.group(1) in ("H", "L", "R", "A", "C", "D", "S", "TL", "TR", "CM", "DM", "DB"))

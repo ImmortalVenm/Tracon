@@ -9,6 +9,11 @@ from .aircraft import INCOMING, OWNED, HANDED
 from .geo import bearing
 
 PANEL_W = 420
+BLOCK_W, BLOCK_H = 96, 42
+# Data-block positions by numeric-keypad direction (7 8 9 / 4 5 6 / 1 2 3), like a real STARS scope.
+KEYPAD = {9: (16, -38), 6: (20, -21), 3: (16, 10), 8: (-48, -62), 2: (-48, 18),
+          7: (-112, -38), 4: (-116, -21), 1: (-112, 10)}
+AUTO_ORDER = (9, 3, 7, 1, 6, 4, 8, 2)
 CMD_H = 64
 
 THEMES = {
@@ -36,9 +41,11 @@ HELP = """COMMANDS  (type, then ENTER - callsign optional if an aircraft is sele
   ILS 30 / RNAV 30     a specific approach    RTE  resume route   DVIA / CVIA  descend/climb via
   DCT <fix> APP 30     "proceed direct X, cleared approach" - flies the published approach from X
   X  expedite    GA  go around    HO  hand off    ACC  accept handoff
+  DB1-DB9   move the data block (keypad layout: 7 8 9 / 4 5 6 / 1 2 3),  DB5 = auto
   Combine: AAL123 ACC H250 D60 S210
 
 MOUSE   left-click target/strip = select   right-click target = accept handoff
+        drag a data block = move it (busy traffic)   F10 = put all blocks back to auto
         CTRL+click map = vector selected aircraft toward that point
         SHIFT+click fix = direct to that fix     wheel = zoom    right-drag = pan
 KEYS    TAB next aircraft   UP/DOWN command history   ESC clear
@@ -49,7 +56,8 @@ RULES   Keep 3 NM or 1000 FT between aircraft (2.5 NM on the same final).
         Arrivals: vector to intercept the final (<= 30 deg is best), below the glideslope,
         clear APP, then HO to tower once established.
         Departures/overflights: climb to the exit altitude, route to the exit gate,
-        HO to center before they leave the circle.            F1 to close"""
+        HO to center before they leave the circle.
+        Full step-by-step guide: G in the main menu.          F1 to close"""
 
 
 class UI:
@@ -73,6 +81,8 @@ class UI:
         self.zoom = 1.0
         self.pan = [0.0, 0.0]
         self.drag = None
+        self.block_drag = None            # (aircraft, mouse_start, offset_start, moved)
+        self.block_rects = []
         self.sweep = 0.0
         self.last_sweep = 0.0
         self.strip_rects = []
@@ -180,6 +190,10 @@ class UI:
                 else:
                     self.chart_on = not self.chart_on
                     self.cfg["chart_backdrop"] = self.chart_on
+            elif k == pygame.K_F10:
+                for a in sim.aircraft:
+                    a.db_off = a.db_key = None
+                sim.say("data blocks: automatic placement", "cyan")
             elif k in (pygame.K_F5, pygame.K_PAUSE):
                 self.paused = not self.paused
             elif k == pygame.K_F6:
@@ -213,7 +227,14 @@ class UI:
                 self.pan[1] += before[1] - after[1]
         elif ev.type == pygame.MOUSEBUTTONDOWN:
             if ev.button == 1:
-                self.click(ev.pos)
+                hit = self.pick_block(ev.pos)
+                if hit is not None:                      # grab a data block to move it
+                    a, rect, off = hit
+                    self.block_drag = (a, ev.pos, off, False)
+                    if not a.live:
+                        sim.selected = a
+                else:
+                    self.click(ev.pos)
             elif ev.button == 3:
                 a = self.pick(ev.pos)
                 if a and a.state == INCOMING:
@@ -223,8 +244,17 @@ class UI:
                     self.drag = (ev.pos, tuple(self.pan))
             elif ev.button == 2:
                 self.drag = (ev.pos, tuple(self.pan))
+        elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and self.block_drag:
+            self.block_drag = None
         elif ev.type == pygame.MOUSEBUTTONUP and ev.button in (2, 3):
             self.drag = None
+        elif ev.type == pygame.MOUSEMOTION and self.block_drag:
+            a, (sx, sy), (ox, oy), moved = self.block_drag
+            dx, dy = ev.pos[0] - sx, ev.pos[1] - sy
+            if moved or abs(dx) + abs(dy) > 3:
+                a.db_off = (max(-200, min(200, ox + dx)), max(-150, min(150, oy + dy)))
+                a.db_key = None
+                self.block_drag = (a, (sx, sy), (ox, oy), True)
         elif ev.type == pygame.MOUSEMOTION and self.drag:
             (sx, sy), (px, py) = self.drag
             s = self.scale()
@@ -276,6 +306,38 @@ class UI:
             if a.live:
                 sim.say(f"LIVE {a.callsign} {a.actype or '----'} {int(a.alt):,} FT {int(a.spd)} KT "
                         f"TRK {int(a.hdg):03d}", "amber")
+
+    def pick_block(self, pos):
+        for rect, a, off in reversed(self.block_rects):
+            if rect.collidepoint(pos):
+                return a, rect, off
+        return None
+
+    def _block_offsets(self, drawn):
+        """Manual positions first (dragged or DBn), then auto positions avoid them."""
+        out, placed = {}, []
+        for a, px, py in drawn:
+            off = getattr(a, "db_off", None)
+            key = getattr(a, "db_key", None)
+            if off is None and key in KEYPAD:
+                off = KEYPAD[key]
+            if off is not None:
+                out[a.uid] = off
+                placed.append(pygame.Rect(px + off[0], py + off[1], BLOCK_W, BLOCK_H))
+        for a, px, py in drawn:
+            if a.uid in out:
+                continue
+            best = KEYPAD[9]
+            for k in AUTO_ORDER:
+                cx, cy = KEYPAD[k]
+                r = pygame.Rect(px + cx, py + cy, BLOCK_W, BLOCK_H)
+                # also keep clear of other aircraft symbols
+                if r.collidelist(placed) < 0 and not any(r.collidepoint(qx, qy) for b, qx, qy in drawn if b is not a):
+                    best = (cx, cy)
+                    break
+            out[a.uid] = best
+            placed.append(pygame.Rect(px + best[0], py + best[1], BLOCK_W, BLOCK_H))
+        return out
 
     def pick_fix(self, pos):
         best, bd = None, 20
@@ -429,11 +491,12 @@ class UI:
     def draw_traffic(self):
         t, scr, sim = self.t, self.screen, self.sim
         blink = int(time.time() * 2) % 2 == 0
-        placed = []
-        for a in sim.aircraft:
-            if a.live and not (sim.mode == "live-watch" or sim.show_live_overlay):
-                continue
-            px, py = self.to_px(a.disp_x, a.disp_y)
+        show = [a for a in sim.aircraft
+                if not (a.live and not (sim.mode == "live-watch" or sim.show_live_overlay))]
+        drawn = [(a, *self.to_px(a.disp_x, a.disp_y)) for a in show]
+        offsets = self._block_offsets(drawn)
+        self.block_rects = []
+        for a, px, py in drawn:
             if a.live:
                 col = t["live"]
             elif a.state == INCOMING:
@@ -466,16 +529,16 @@ class UI:
             if vlen:
                 hr = math.radians(a.hdg)
                 pygame.draw.line(scr, col, (px, py), (px + math.sin(hr) * vlen, py - math.cos(hr) * vlen), 1)
-            # data block: pick the first of 4 positions that doesn't overlap another block
-            ox, oy = 16, -38
-            for cx, cy in ((16, -38), (16, 10), (-104, -38), (-104, 10)):
-                rect = pygame.Rect(px + cx, py + cy, 96, 42)
-                if rect.collidelist(placed) < 0:
-                    ox, oy = cx, cy
-                    break
-            placed.append(pygame.Rect(px + ox, py + oy, 96, 42))
-            anchor_x = px + ox - 2 if ox > 0 else px + ox + 92
-            pygame.draw.line(scr, col, (px, py), (anchor_x, py + oy + (30 if oy < 0 else 6)), 1)
+            # data block (auto-placed, or wherever you dragged it / put it with DB1-9)
+            ox, oy = offsets[a.uid]
+            brect = pygame.Rect(px + ox, py + oy, BLOCK_W, BLOCK_H)
+            self.block_rects.append((brect, a, (ox, oy)))
+            ax = min(max(px, brect.left - 2), brect.right - 4)       # leader line to nearest edge
+            ay = min(max(py, brect.top + 6), brect.bottom - 6)
+            if not brect.collidepoint(px, py):
+                pygame.draw.line(scr, col, (px, py), (ax, ay), 1)
+            if self.block_drag and self.block_drag[0] is a:
+                pygame.draw.rect(scr, t["sel"], brect.inflate(4, 2), 1)
             alt = int(round(a.disp_alt / 100.0))
             arrow = "^" if a.vs > 100 else "v" if a.vs < -100 else "="
             l1 = a.callsign + ("*" if a is sim.selected else "")

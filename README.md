@@ -1,4 +1,4 @@
-# TRACON 2026  (v1.1.1)
+# TRACON 2026  (v1.1.2)
 
 An approach-control radar game in the spirit of **TRACON (Wesson International, 1988)**, rebuilt for Windows 10/11 and Ubuntu, with optional real aircraft from your own SDR (dump1090) or free online ADS-B feeds.
 
@@ -26,6 +26,8 @@ When installed this way, your settings, high scores and FAA downloads are kept i
 1. `sudo apt install python3-venv python3-pip`
 2. `cd tracon2026`
 3. `./run_ubuntu.sh`
+
+A short **how-to guide** opens first. Page through it with the arrow keys. Untick **"Show this guide when TRACON starts"** (or press **D**) if you don't want it every time. Open it again any time with **G** in the menu, and switch it back on with **O**.
 
 In the menu, press **ENTER** to start a shift.
 
@@ -114,14 +116,15 @@ Type a command and press ENTER. You can leave out the callsign if an aircraft is
 | `DCT HPSTR APP` | Proceed direct to a fix on the approach, cleared approach. The aircraft flies the rest of the published procedure. |
 | `RTE` | Resume own navigation on the assigned SID/STAR |
 | `DVIA` / `CVIA` | Descend via / climb via the published altitudes |
+| `DB1`-`DB9` | Move the data block (keypad layout 7 8 9 / 4 5 6 / 1 2 3). `DB5` = automatic |
 | `HO` | Hand off (to tower or center) |
 | `ACC` | Accept a handoff. You can also press ENTER on a blinking target or right-click it. |
 
 You can put several commands on one line: `AAL123 ACC H250 D60 S210`
 
-**Mouse:** left-click selects · right-click accepts a handoff · `CTRL`+click vectors toward that point · `SHIFT`+click a fix sends the aircraft direct to it · wheel zooms · right-drag pans.
+**Mouse:** drag a data block to move it (handy in heavy traffic) · left-click selects · right-click accepts a handoff · `CTRL`+click vectors toward that point · `SHIFT`+click a fix sends the aircraft direct to it · wheel zooms · right-drag pans.
 
-**Keys:** `TAB` next aircraft · `F1` help · `F2` classic sweep or modern display · `F4` map detail (airways, airspace, fixes) · `F9` chart backdrop · `F5` pause · `F6`/`F7` time ×1-×8 · `F8` sound · `F11` fullscreen.
+**Keys:** `TAB` next aircraft · `F1` help · `F2` classic sweep or modern display · `F4` map detail (airways, airspace, fixes) · `F9` chart backdrop · `F10` put all data blocks back to automatic · `F5` pause · `F6`/`F7` time ×1-×8 · `F8` sound · `F11` fullscreen.
 
 ---
 

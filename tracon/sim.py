@@ -336,6 +336,14 @@ class Sim:
             self.say(f"{ac.callsign} no longer on frequency", RED)
             return False
         rb = []
+        db = [x for x in acts if x[0] == "DB"]
+        if db:                                   # display-only: works on any aircraft state
+            n = db[-1][1]
+            ac.db_off = None
+            ac.db_key = None if n == 5 else n
+            acts = [x for x in acts if x[0] != "DB"]
+            if not acts:
+                return True
         if any(v == "ACC" for v, _ in acts):
             if ac.state == INCOMING:
                 ac.state = OWNED
