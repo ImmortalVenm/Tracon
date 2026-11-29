@@ -56,6 +56,7 @@ class Lesson:
         sim.free_pause = True
         sim.auto_traffic = False
         sim.schedule = []
+        sim.total_traffic = 0
         self.setup(sim)
         sim.say(f"LESSON: {self.title}", "cyan")
         self.i = 0
@@ -94,7 +95,7 @@ class Lesson:
                 out.append(("✓ " + st.text.split("\n")[0][:66], "done"))
             elif k == self.i:
                 for j, ln in enumerate(st.text.split("\n")):
-                    out.append((("▸ " if j == 0 else "   ") + ln, "now"))
+                    out.append((("→ " if j == 0 else "   ") + ln, "now"))
                 if st.hint:
                     out.append(("   tip: " + st.hint, "hint"))
                 break
@@ -114,7 +115,7 @@ class L1(Lesson):
         a.set_direct(sim.airspace.fixes[ap.id])
         self.ac["a"] = a
         self.steps = [
-            Step("A blinking target is a handoff from Center.\nPress TAB (or click it) to select SKW3301.",
+            Step("A blue target with rings is a handoff from Center.\nPress TAB (or click it) to select SKW3301.",
                  lambda s, l: s.selected is l.ac["a"]),
             Step("Press ENTER to accept the handoff - now it's yours.",
                  lambda s, l: l.ac["a"].state == OWNED),

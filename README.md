@@ -1,8 +1,15 @@
-# TRACON 2026  (v1.2.0)
+# TRACON 2026  (v1.3.0)
 
 An approach-control radar game in the spirit of **TRACON (Wesson International, 1988)**, rebuilt for Windows 10/11 and Ubuntu, with optional real aircraft from your own SDR (dump1090) or free online ADS-B feeds.
 
 Work the **Central Coast TRACON** (Santa Maria, San Luis Obispo, Santa Barbara, Lompoc, Vandenberg, Paso Robles), one of the original game's six sectors (Los Angeles, San Francisco, Chicago, Miami, Boston, Seattle), or **any US airport you type in**. Accept handoffs, line arrivals up for the tower, release and climb departures out through the exit fixes, and keep everyone 3 NM / 1,000 ft apart.
+
+**New in v1.3: the 2026 look**
+- A new screen layout: top bar (score, rating, clock, progress, wind, traffic source, speed buttons), map-layer buttons on the left, a modern radar scope, flight-strip cards with **Accept** / **Release** buttons, and a selected-aircraft panel with a vertical profile.
+- The command bar shows how the pilot will read your command as you type ("Reads as"), plus clickable suggestions.
+- Conflict banner, legend, and clearer colours: white = yours, blue with rings = handoff offered, grey = handed off, yellow = conflict predicted, red = separation lost, amber diamond = live ADS-B.
+- Menus, setup, lessons and the how-to guide use the same look. Fonts: Inter and JetBrains Mono (SIL Open Font License, included).
+- The old green "classic" scope and the classic/modern switch are gone.
 
 **New in v1.2**
 - **Pick your airport** (menu key **A**): seven built-in sectors, or type any US airport code or name and a sector is built around it.
@@ -76,7 +83,7 @@ SkyVector and FltPlan.com show these same FAA charts. TRACON 2026 takes them str
 | 2 | **LIVE-SEED** | Real aircraft entering the area come to you as handoffs. Once you accept one, you control it. If live traffic is quiet, generated traffic fills in. |
 | 3 | **LIVE-WATCH** | Real traffic on the scope, display only. Separation alerts are shown, nothing is scored. |
 
-Other menu keys: `A` airport · `R` rules · `E` setup · `L` lessons · `P` demo · `←/→` level 1-5 · `↑/↓` shift length (Relaxed rules) · `S` traffic source · `H` SDR host · `T` FR24 token · `D` classic/modern scope.
+Other menu keys: `A` airport · `M` mode · `R` rules · `E` setup · `L` lessons · `P` demo · `←/→` level 1-5 · `↑/↓` shift length (Relaxed rules) · `S` traffic source · `H` SDR host · `T` FR24 token. Every row in the menu can also be clicked.
 
 ### Choosing an airport (A)
 1. Press **A** in the menu.
@@ -149,13 +156,13 @@ Type a command and press ENTER. You can leave out the callsign if an aircraft is
 | `DVIA` / `CVIA` | Descend via / climb via the published altitudes |
 | `DB1`-`DB9` | Move the data block (keypad layout 7 8 9 / 4 5 6 / 1 2 3). `DB5` = automatic |
 | `HO` | Hand off (to tower or center) |
-| `ACC` | Accept a handoff. You can also press ENTER on a blinking target or right-click it. |
+| `ACC` | Accept a handoff. You can also click **Accept** on its strip, press ENTER on a blue (ringed) target, or right-click it. |
 
 You can put several commands on one line: `AAL123 ACC H250 D60 S210`
 
 **Mouse:** drag a data block to move it (handy in heavy traffic) · left-click selects · right-click accepts a handoff · `CTRL`+click vectors toward that point · `SHIFT`+click a fix sends the aircraft direct to it · wheel zooms · right-drag pans.
 
-**Keys:** `TAB` next aircraft · `F1` help · `F2` classic sweep or modern display · `F4` map detail (airways, airspace, fixes) · `F9` chart backdrop · `F10` put all data blocks back to automatic · `F5` pause · `F6`/`F7` time ×1-×8 · `F8` sound · `F11` fullscreen.
+**Keys:** `TAB` next aircraft · `F1` help · `F3` live traffic · `F4` map detail (airways, airspace, fixes) · `F9` chart backdrop · `F10` put all data blocks back to automatic · `F5` pause · `F6`/`F7` time ×1-×8 · `F8` sound · `F11` fullscreen.
 
 ---
 
@@ -168,7 +175,7 @@ You can put several commands on one line: `AAL123 ACC H250 D60 S210`
 4. Type `HO` once it shows `LOC`.
 
 **By vectors (always works):**
-1. Accept the handoff (it blinks).
+1. Accept the handoff (blue target with rings; **Accept** on its strip).
 2. Descend it below the glideslope. Roughly 300 ft per NM from the runway, plus field elevation: at 10 NM out, about 3,000 ft.
 3. Vector it to cross the dashed extended centerline at 30° or less, 8-15 NM out.
 4. Type `APP`. It captures the localizer by itself (`LOC` shows in its data block).

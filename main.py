@@ -28,7 +28,7 @@ SOURCES = ["none", "sbs", "dump1090", "airplanes.live", "adsb.lol", "adsb.fi", "
 DEFAULTS = {
     "mode": "classic", "level": 2, "shift_minutes": 30, "source": "none",
     "sdr_host": "127.0.0.1", "sbs_port": 30003, "http_port": 8080, "poll_s": 5,
-    "fr24_token": "", "airspace": "airspaces/central_coast.json", "display": "classic",
+    "fr24_token": "", "airspace": "airspaces/central_coast.json",
     "live_overlay": True, "fill_with_sim": True, "real_weather": True,
     "fallback_wind": [290, 10], "sound": True, "voice": False, "window": [1600, 960],
     "map_detail": 1, "chart_backdrop": False, "sectional": "Los Angeles", "show_howto": True,
@@ -172,22 +172,21 @@ def menu(cfg):
     from tracon.sim import LEVELS
     scr = pygame.display.get_surface()
     clock = pygame.time.Clock()
-    name = pygame.font.match_font("consolas,dejavusansmono,liberationmono,couriernew,monospace")
-    big = pygame.font.Font(name, 46) if name else pygame.font.Font(None, 52)
-    f = pygame.font.Font(name, 19) if name else pygame.font.Font(None, 25)
-    sm = pygame.font.Font(name, 14) if name else pygame.font.Font(None, 19)
-    green, dim, bg = (90, 255, 120), (0, 150, 60), (0, 8, 0)
+    from tracon import style as S
     editing = None
     buf = ""
+    hits = []                                   # (rect, key) - rows and buttons are clickable
 
     def progress_job(job):
         lines = []
 
         def prog(msg):
             lines.append(str(msg))
-            scr.fill(bg)
+            scr.fill(S.BG)
+            S.text(scr, "Working...", (40, 30), S.ACCENT, 18, 700)
             for j, ln in enumerate(lines[-20:]):
-                scr.blit(sm.render(ln, True, green), (40, 40 + j * 22))
+                col = S.ALARM_TXT if ln.startswith("FAILED") else S.TEXT2
+                S.text(scr, ln, (40, 70 + j * 24), col, 14, mono=True)
             pygame.display.flip()
             pygame.event.pump()
         try:
@@ -213,6 +212,11 @@ def menu(cfg):
                 return None
             if ev.type == pygame.TEXTINPUT and editing:
                 buf += ev.text
+            if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1 and not editing:
+                for r, key in hits:
+                    if r.collidepoint(ev.pos):
+                        pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="", scancode=0))
+                        break
             if ev.type != pygame.KEYDOWN:
                 continue
             if editing:
@@ -230,8 +234,10 @@ def menu(cfg):
             k = ev.key
             if k in (pygame.K_1, pygame.K_2, pygame.K_3):
                 cfg["mode"] = MODES[k - pygame.K_1]
+            elif k == pygame.K_m:
+                cfg["mode"] = MODES[(MODES.index(cfg["mode"]) + 1) % len(MODES)] if cfg["mode"] in MODES else MODES[0]
             elif k in (pygame.K_LEFT, pygame.K_RIGHT):
-                cfg["level"] = max(1, min(5, cfg["level"] + (1 if k == pygame.K_RIGHT else -1)))
+                cfg["level"] = (cfg["level"] - 1 + (1 if k == pygame.K_RIGHT else -1)) % 5 + 1
                 cfg["traffic_count"] = LEVELS[cfg["level"]][2]
             elif k in (pygame.K_UP, pygame.K_DOWN):
                 opts = [0, 15, 30, 45, 60, 90]
@@ -260,8 +266,6 @@ def menu(cfg):
                 editing, buf = "sdr_host", cfg["sdr_host"]
             elif k == pygame.K_t:
                 editing, buf = "fr24_token", ""
-            elif k == pygame.K_d:
-                cfg["display"] = "modern" if cfg["display"] == "classic" else "classic"
             elif k == pygame.K_g:
                 from tracon import howto
                 if not howto.run(cfg, save_config):
@@ -280,15 +284,9 @@ def menu(cfg):
                 return "play"
             elif k == pygame.K_ESCAPE:
                 return None
-        scr.fill(bg)
+        scr.fill(S.BG)
         w, h = scr.get_size()
-        y = 40
-        s = big.render("T R A C O N   2 0 2 6", True, green)
-        scr.blit(s, s.get_rect(midtop=(w // 2, y)))
-        y += 62
-        s = sm.render(f"v{__version__}  -  approach control radar simulator  -  inspired by TRACON (Wesson International, 1988)", True, dim)
-        scr.blit(s, s.get_rect(midtop=(w // 2, y)))
-        y += 34
+        hits = []
         try:
             with open(paths.resolve_airspace(cfg["airspace"]), "r", encoding="utf-8") as fh:
                 apname = json.load(fh).get("name", "")
@@ -300,38 +298,87 @@ def menu(cfg):
                     "airplanes.live": "free community feed (no key)", "adsb.lol": "free community feed (no key)",
                     "adsb.fi": "free community feed (no key)",
                     "fr24": "Flightradar24 API - token " + ("set" if cfg.get("fr24_token") else "MISSING (press T)")}
-        rows = [
-            ("A      AIRPORT", apname[:22], "pick a sector, or type any US airport"),
-            ("1/2/3  MODE", cfg["mode"].upper(), {"classic": "generated traffic, like the original",
-                                                    "live-seed": "real aircraft become your traffic",
-                                                    "live-watch": "watch real traffic on the scope"}[cfg["mode"]]),
-            ("R      RULES", cfg.get("rules", "classic").upper(), "CLASSIC = 1990 manual  ·  RELAXED = gentler"),
-            ("<- ->  LEVEL", f"{cfg['level']}  ({cfg.get('traffic_count') or LEVELS[cfg['level']][2]} aircraft)"
-             if classic else str(cfg["level"]), "traffic density 1-5 (fine-tune in SETUP)"),
-            ("E      SETUP", f"{cfg.get('weather', 'clear')[:5]}/{cfg.get('pilots', 'perfect')[:4]}/{cfg.get('emergencies', 'none')[:5]}".upper(),
-             "weather, wind, pilots, emergencies, equipment, traffic"),
+        K = pygame
+        session = [
+            ("A", K.K_a, "Airport", apname, "pick a sector, or type any US airport"),
+            ("M", K.K_m, "Mode", cfg["mode"].upper(), {"classic": "generated traffic, like the original",
+                                                          "live-seed": "real aircraft become your traffic",
+                                                          "live-watch": "watch real traffic on the scope"}[cfg["mode"]]),
+            ("R", K.K_r, "Rules", cfg.get("rules", "classic").title(), "Classic = the 1990 manual · Relaxed = gentler"),
+            ("← →", K.K_RIGHT, "Level", f"{cfg['level']}  ({cfg.get('traffic_count') or LEVELS[cfg['level']][2]} aircraft)"
+             if classic else str(cfg["level"]), "traffic 1-5 (fine-tune in Setup)"),
+            ("E", K.K_e, "Setup", f"{cfg.get('weather', 'clear').title()} · {cfg.get('pilots', 'perfect')} pilots · "
+             + ("no" if cfg.get("emergencies", "none") == "none" else cfg.get("emergencies")) + " emergencies",
+             "weather, wind, pilots, equipment, traffic"),
         ]
         if not classic:
-            rows.append(("UP/DN  SHIFT", f"{cfg['shift_minutes']} min" if cfg["shift_minutes"] else "ENDLESS", ""))
-        rows += [
-            ("L      LESSONS", "1-6 + DEMO", "learn step by step, or watch the computer play (P)"),
-            ("S      SOURCE", cfg["source"], src_note.get(cfg["source"], "")),
-            ("H      SDR HOST", cfg["sdr_host"] if editing != "sdr_host" else buf + "_", "PC running dump1090"),
-            ("T      FR24 TOKEN", ("*" * min(12, len(cfg.get("fr24_token", "")))) if editing != "fr24_token" else buf + "_", "optional, paid"),
-            ("D      DISPLAY", cfg["display"].upper(), "classic phosphor sweep / modern"),
-            ("U      FAA DATA", "", "download current FAA CIFP for this airport: fixes, SIDs, STARs, approaches"),
-            ("V / C  CHART", cfg["sectional"][:16], "V = which FAA sectional, C = download it (F9 in game)"),
-            ("G / O  HOW-TO GUIDE", "AT START " + ("ON" if cfg.get("show_howto", True) else "OFF"),
-             "G = open the guide now,  O = show it at start on/off"),
+            session.append(("↑ ↓", K.K_UP, "Shift", f"{cfg['shift_minutes']} min" if cfg["shift_minutes"] else "Endless", ""))
+        learn = [
+            ("L", K.K_l, "Lessons", "6 lessons", "learn step by step"),
+            ("P", K.K_p, "Demo", "", "watch the computer work a shift"),
+            ("G  O", K.K_g, "How-to guide", "at start: " + ("on" if cfg.get("show_howto", True) else "off"),
+             "G opens it · O switches it on/off at start"),
         ]
-        x0 = max(30, w // 2 - 450)
-        for key, val, note in rows:
-            scr.blit(f.render(f"{key:<17} {val:<24}", True, green), (x0, y))
-            scr.blit(sm.render(note, True, dim), (x0 + 520, y + 4))
-            y += 31
-        y += 14
-        s = f.render("ENTER = start      L = lessons      P = demo      ESC = quit", True, green)
-        scr.blit(s, s.get_rect(midtop=(w // 2, y)))
+        live = [
+            ("S", K.K_s, "Traffic source", cfg["source"], src_note.get(cfg["source"], "")),
+            ("H", K.K_h, "SDR host", cfg["sdr_host"] if editing != "sdr_host" else buf + "|", "PC running dump1090"),
+            ("T", K.K_t, "FR24 token", ("•" * min(12, len(cfg.get("fr24_token", "")))) if editing != "fr24_token" else buf + "|",
+             "optional, paid"),
+        ]
+        maps = [
+            ("U", K.K_u, "FAA data", "download", "real fixes, SIDs, STARs and approaches for this airport"),
+            ("V  C", K.K_v, "Chart", cfg["sectional"], "V picks the FAA sectional, C downloads it (F9 in game)"),
+        ]
+        cw = min(1040, w - 60)
+        x0 = (w - cw) // 2
+        y = 34
+        S.logo(scr, (x0 + 22, y + 22), 20)
+        S.text(scr, "TRACON 2026", (x0 + 56, y + 2), S.TEXT, 34, 700)
+        S.text(scr, f"v{__version__} · approach control radar simulator · inspired by TRACON (Wesson International, 1988)",
+               (x0 + 58, y + 46), S.MUTED, 13)
+        y += 86
+        colw = (cw - 24) // 2
+
+        def section(x, y, title, rows):
+            S.text(scr, title, (x, y), S.MUTED, 11, 600)
+            y += 20
+            box = pygame.Rect(x, y, colw, 12 + 46 * len(rows))
+            S.rrect(scr, box, S.CARD, S.CARD_LINE, 12)
+            yy = y + 6
+            mouse = pygame.mouse.get_pos()
+            for badge, key, label, val, note in rows:
+                rr = pygame.Rect(x + 6, yy, colw - 12, 44)
+                if rr.collidepoint(mouse):
+                    S.rrect(scr, rr, (22, 33, 46), None, 8)
+                hits.append((rr, key))
+                bw = max(30, S.width(badge, 11, 600, True) + 14)
+                b = pygame.Rect(rr.x + 8, rr.y + 11, bw, 22)
+                S.rrect(scr, b, S.CHIP, S.CHIP_LINE, 6)
+                S.text(scr, badge, b.center, S.ACCENT, 11, 600, True, "center")
+                lx = rr.x + 8 + 64
+                S.text(scr, label, (lx, rr.y + 5), S.TEXT, 13, 600)
+                S.text(scr, S.fit(note, colw - 64 - 30, 11), (lx, rr.y + 24), S.MUTED, 11)
+                if val:
+                    S.text(scr, S.fit(str(val), colw - 64 - 30 - S.width(label, 13, 600) - 30, 13, 600),
+                           (rr.right - 10, rr.y + 5), S.ACCENT, 13, 600, anchor="topright")
+                yy += 46
+            return box.bottom + 18
+
+        ly = section(x0, y, "SESSION", session)
+        ly = section(x0, ly, "LEARN", learn)
+        ry = section(x0 + colw + 24, y, "LIVE TRAFFIC", live)
+        ry = section(x0 + colw + 24, ry, "MAPS & FAA DATA", maps)
+        y = max(ly, ry) + 4
+        bx = x0
+        for label, key, primary in (("Start  ·  ENTER", K.K_RETURN, True), ("Lessons  ·  L", K.K_l, False),
+                                    ("Demo  ·  P", K.K_p, False), ("Quit  ·  ESC", K.K_ESCAPE, False)):
+            bw = S.width(label, 14, 600) + 40
+            b = pygame.Rect(bx, y, bw, 44)
+            S.button(scr, b, label, primary=primary, size=14, hover=b.collidepoint(pygame.mouse.get_pos()))
+            hits.append((b, key))
+            bx += bw + 10
+        if editing:
+            S.text(scr, "Type, then ENTER to save or ESC to cancel", (bx + 10, y + 14), S.WARN, 13)
         pygame.display.flip()
         clock.tick(30)
 
