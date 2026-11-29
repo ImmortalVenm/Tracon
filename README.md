@@ -1,8 +1,13 @@
-# TRACON 2026  (v1.3.0)
+# TRACON 2026  (v1.3.1)
 
 An approach-control radar game in the spirit of **TRACON (Wesson International, 1988)**, rebuilt for Windows 10/11 and Ubuntu, with optional real aircraft from your own SDR (dump1090) or free online ADS-B feeds.
 
 Work the **Central Coast TRACON** (Santa Maria, San Luis Obispo, Santa Barbara, Lompoc, Vandenberg, Paso Robles), one of the original game's six sectors (Los Angeles, San Francisco, Chicago, Miami, Boston, Seattle), or **any US airport you type in**. Accept handoffs, line arrivals up for the tower, release and climb departures out through the exit fixes, and keep everyone 3 NM / 1,000 ft apart.
+
+**New in v1.3.1**
+- **Ubuntu installer:** a `.deb` package. Double-click it, or `sudo apt install ./tracon2026_*.deb`. It adds **TRACON 2026** to the app menu and a `tracon2026` command.
+- **GitHub builds the installers:** every release automatically gets the Windows installer and the Ubuntu `.deb`, built and tested by GitHub. You no longer need to build them on your own PC.
+- A test suite (`python tests/run_all.py`) that GitHub runs on every change.
 
 **New in v1.3: the 2026 look**
 - A new screen layout: top bar (score, rating, clock, progress, wind, traffic source, speed buttons), map-layer buttons on the left, a modern radar scope, flight-strip cards with **Accept** / **Release** buttons, and a selected-aircraft panel with a vertical profile.
@@ -36,9 +41,17 @@ Work the **Central Coast TRACON** (Santa Maria, San Luis Obispo, Santa Barbara, 
 
 When installed this way, your settings, high scores and FAA downloads are kept in `C:\Users\<you>\.tracon2026\`. They stay there when you uninstall or upgrade.
 
-### Ubuntu (ThinkPad T480 / Dell Latitude / Raspberry Pi)
+### Ubuntu installer (.deb, no Python needed)
+1. Download `tracon2026_<version>-1_amd64.deb` from the repo's **Releases** page.
+2. Double-click it and click **Install**. Or in a terminal: `sudo apt install ./tracon2026_*_amd64.deb`
+3. Start **TRACON 2026** from the app menu, or type `tracon2026`.
+
+Settings, scores and downloads are kept in `~/.tracon2026/`. Remove it with `sudo apt remove tracon2026`. Your `~/.tracon2026` folder is kept.
+The `.deb` is for 64-bit PCs (Ubuntu 22.04 or newer). On a Raspberry Pi, use the next method.
+
+### Ubuntu from source (also Raspberry Pi)
 1. `sudo apt install python3-venv python3-pip`
-2. `cd tracon2026`
+2. `cd Tracon-main` (the unzipped folder)
 3. `./run_ubuntu.sh`
 
 A short **how-to guide** opens first. Page through it with the arrow keys. Untick **"Show this guide when TRACON starts"** (or press **D**) if you don't want it every time. Open it again any time with **G** in the menu, and switch it back on with **O**.
@@ -220,8 +233,19 @@ Lessons and the demo are never saved. High scores are saved to `~/.tracon2026/sc
 - **Command line:** `python main.py --no-menu --mode live-watch --source sbs --host 192.168.1.50`
 - **Build an airport from the command line:** `python main.py --airport KSBP`
 - **Self-test without graphics:** `python main.py --test 1800` (the computer controller plays for 30 simulated minutes)
+- **Full test suite:** `python tests/run_all.py`
+- **Ubuntu .deb on your own machine:** `pip install pyinstaller`, then `python3 -m PyInstaller packaging/tracon.spec --noconfirm` and `bash packaging/linux/build_deb.sh`
 
-## 9. Building the Windows installer yourself
+## 9. Building the installers
+
+### Automatic (GitHub)
+GitHub builds both installers for you (`.github/workflows/build.yml`):
+- **Every push:** runs the tests, then builds the Windows installer and the Ubuntu `.deb`. Open the run on the repo's **Actions** tab; the files are under **Artifacts** at the bottom.
+- **Every release:** create a release with a new tag (for example `v1.3.1`) and GitHub attaches `TRACON2026-Setup-<version>.exe` and `tracon2026_<version>-1_amd64.deb` to it after about 10 minutes.
+
+The version in `tracon/__init__.py` decides the file names, so bump it before tagging.
+
+### On your own PC (Windows)
 1. Install **Python 3.10+** from python.org (tick "Add python.exe to PATH").
 2. Install **Inno Setup** (free) from https://jrsoftware.org/isdl.php. Version 6 or 7 both work.
 3. Double-click `build_windows_installer.bat` in the TRACON folder.

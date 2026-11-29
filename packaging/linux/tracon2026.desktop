@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TRACON 2026
+GenericName=Air traffic control simulator
+Comment=Approach control radar game in the spirit of TRACON (1988), with live ADS-B
+Exec=tracon2026
+Icon=tracon2026
+Terminal=false
+Categories=Game;Simulation;
+Keywords=ATC;radar;air traffic;ADS-B;dump1090;approach;
