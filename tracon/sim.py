@@ -10,6 +10,7 @@ Setup options (both rule sets): weather, wind, pilots, emergencies, equipment.
 """
 import math
 import random
+import time
 
 from . import commands, radio
 from .aircraft import Aircraft, INCOMING, OWNED, HANDED, DONE, WAITING
@@ -93,6 +94,9 @@ class Sim:
         self.pairs_in_conflict = {}
         self.near_missed = set()
         self.seen_hex = set()
+        self.metar = {}                  # station -> decoded METAR (real weather)
+        self.radar = None
+        self.seeded = {}                 # hex -> sim aircraft made from a real one (live traffic you control)
         self.live_sync_t = 0.0
         self.over = False
         self.over_reason = ""
@@ -392,10 +396,24 @@ class Sim:
         snap = self.feed.snapshot(max_age=60)
         sp = self.airspace
         live = {a.hex: a for a in self.aircraft if a.live}
+        now = time.time()
         for t in snap:
             if t["lat"] is None or t["lon"] is None:
                 continue
             x, y = sp.proj.to_xy(t["lat"], t["lon"])
+            sa = self.seeded.get(t["hex"])
+            if sa is not None and sa.state != DONE:
+                gs_r = t["gs"] or sa.spd
+                trk_r = t["track"] if t["track"] is not None else sa.hdg
+                alt_r = t["alt"] or sa.alt
+                if t["t"] != getattr(sa, "real_t_feed", None):
+                    sa.real_t_feed = t["t"]
+                    sa.real = (x, y, alt_r, trk_r, gs_r, now)
+                    if sa.follow_real:              # still the real flight: show it where it really is
+                        sa.x, sa.y, sa.alt, sa.hdg, sa.spd = x, y, alt_r, trk_r, gs_r
+                        sa.tgt_alt, sa.tgt_hdg, sa.tgt_spd = alt_r, trk_r, gs_r
+                        sa.vs = t["vr"] or 0.0
+                continue
             if math.hypot(x, y) > sp.radius + 15:
                 continue
             alt = t["alt"] or 0.0
@@ -429,6 +447,18 @@ class Sim:
                     a.last_live = t["t"]
         for a in live.values():     # vanished from feed
             a.state = DONE
+        for hx, sa in list(self.seeded.items()):
+            if sa.state == DONE:
+                del self.seeded[hx]
+                continue
+            seen = getattr(sa, "real", None)
+            if sa.follow_real and seen and now - seen[5] > 45:
+                # the real flight landed or dropped off the feed while it was still flying itself
+                near = min(sp.airports, key=lambda ap: dist(sa.x, sa.y, ap.x, ap.y))
+                low = dist(sa.x, sa.y, near.x, near.y) < 8 and sa.alt < near.elev + 2500
+                sa.state = DONE
+                self.say(f"{sa.callsign} {'landed at ' + near.id if low else 'left radar coverage'} "
+                         f"(real flight, no instructions from you) - no score", GREY)
 
     def _seed(self, t, x, y, alt, gs, trk, cs):
         """Turn a real aircraft into a controllable sim aircraft (live-seed mode)."""
@@ -439,7 +469,7 @@ class Sim:
         actype = t["type"] or "B738"
         if any(a.callsign == cs for a in self.aircraft if a.state != DONE):
             cs = cs + "X"
-        a = Aircraft(cs, actype, "ARR", x, y, trk, round(alt / 100) * 100, max(gs, 120))
+        a = Aircraft(cs, actype, "ARR", x, y, trk, int(round(alt / 100) * 100), max(gs, 120))
         a.hex = t["hex"]
         a.tgt_spd = min(280, max(gs, 140))
         exit_gate = min(sp.gates, key=lambda g: abs(angle_diff(g.bearing, trk)))
@@ -460,10 +490,13 @@ class Sim:
             a.orig_alt = a.alt
             what = f"overflight via {exit_gate.id}"
             base = self.S["ovr"]
-        a.exit_req = getattr(a, "orig_alt", None) or (exit_gate.exit_alt if a.kind == "DEP" else 0)
+        a.exit_req = int(getattr(a, "orig_alt", None) or (exit_gate.exit_alt if a.kind == "DEP" else 0))
         a.exit_spd = int(min(280, max(gs, 200)))
         a.tgt_alt = min(a.tgt_alt, sp.ceiling)
         a.expected = 900
+        a.follow_real = True
+        a.real = (x, y, alt, trk, gs, time.time())
+        self.seeded[t["hex"]] = a
         self._register(a, base)
         self._offer(a, f"{cs} {actype} (LIVE) {int(a.alt) // 100:03d} {what}")
 
@@ -509,6 +542,8 @@ class Sim:
             return False
         if ac.emer and not ac.emer["ack"]:
             ac.emer["ack"] = True
+        if getattr(ac, "follow_real", False) and any(v != "HO" for v, _ in acts):
+            ac.follow_real = False             # from now on it's yours, not the real flight
 
         # pilot proficiency: a missed transmission, or a wrong readback
         miss_p, wrong_p, _ = PILOTS.get(self.pilots, PILOTS["perfect"])
@@ -819,6 +854,12 @@ class Sim:
         if self.feed is not None and (self.time - self.live_sync_t > 1.0):
             self.live_sync_t = self.time
             self._sync_live()
+            if not self.feed.last_ok and self.time > 25 and not getattr(self, "_feed_warned", False):
+                self._feed_warned = True
+                fill = self.mode == "live-seed" and self.cfg.get("fill_with_sim", True)
+                self.say(f"Can't reach live traffic ({self.feed.name}: {str(self.feed.status)[:60]}). "
+                         + ("Simulated aircraft will fill in." if fill else "Check your internet / SDR settings."),
+                         YELLOW)
         self._auto_spawn(dt)
         self._weather_events(dt)
 
@@ -933,6 +974,10 @@ class Sim:
     def _exited(self, a):
         handed = a.state == HANDED
         a.state = DONE
+        if getattr(a, "follow_real", False) and not handed:
+            self.say(f"{a.callsign} continued on its real route (you hadn't given it instructions) - no score",
+                     GREY)
+            return
         if a.kind == "ARR" and not handed:
             self.stats["exits_bad"] += 1
             self.add_score(-self.S["lost"], f"{a.callsign} ARRIVAL LEFT YOUR AIRSPACE")
@@ -1128,6 +1173,8 @@ class Sim:
                     continue           # never score real traffic against sim traffic
                 if not a.live and a.state != OWNED and b.state != OWNED:
                     continue           # neither is yours (still Center's / tower's)
+                if getattr(a, "follow_real", False) and getattr(b, "follow_real", False):
+                    continue           # both still flown by their real pilots / real ATC
                 if self._low_exempt(b):
                     continue
                 h = dist(a.x, a.y, b.x, b.y)

@@ -1,8 +1,24 @@
-# TRACON 2026  (v1.3.0)
+# TRACON 2026  (v1.4.0)
 
 An approach-control radar game in the spirit of **TRACON (Wesson International, 1988)**, rebuilt for Windows 10/11 and Ubuntu, with optional real aircraft from your own SDR (dump1090) or free online ADS-B feeds.
 
 Work the **Central Coast TRACON** (Santa Maria, San Luis Obispo, Santa Barbara, Lompoc, Vandenberg, Paso Robles), one of the original game's six sectors (Los Angeles, San Francisco, Chicago, Miami, Boston, Seattle), or **any US airport you type in**. Accept handoffs, line arrivals up for the tower, release and climb departures out through the exit fixes, and keep everyone 3 NM / 1,000 ft apart.
+
+**New in v1.4: friendlier start, Settings, live aircraft you control, real weather**
+- **New start screen:** Play (Airport, Traffic, Difficulty, Weather, Rules, then Start), Learn (lessons, demo, guide) and Settings. Every option is a drop-down list you click, or use the arrow keys and ENTER.
+- **One "Traffic" choice**, defaulting to **live aircraft you control**: real aircraft near your airport (free ADS-B from adsb.lol, airplanes.live as backup) become your traffic, and simulated ones fill quiet gaps. Also: watch only, your own SDR, simulated only (offline), or Flightradar24.
+- **Live aircraft follow their real path until you give them an instruction.** From then on they're yours, and a faint amber marker shows where the real one is (switch it off in Settings or with the rail button). Real flights you never touch don't cost points when they land or leave.
+- **Real weather:** live METARs set the runways, announce **runway changes** when the wind shifts, show **VFR / MVFR / IFR / LIFR**, and low cloud means some approaches end in a go-around. **Real rain radar** (NWS NEXRAD via Iowa Environmental Mesonet) under the scope. Or choose simulated weather.
+- **Chart follows the airport:** the FAA sectional is picked from the airport's position (FAA chart corner coordinates) and downloads by itself the first time you switch the chart layer on.
+- **Commands panel:** a Commands tab that shows what fits the selected aircraft first (with its real fix names and altitudes), click to fill in the command line, and a **Pop out** button for its own window.
+- **Settings screen** with tabs: Traffic & live data, Gameplay, Weather, Display (window size, full screen), Sound & voice, Maps & FAA data, About.
+- **Selecting fixed:** clicking right on an aircraft always selects it, even when another aircraft's tag covers it. Click its tag to drag the tag instead.
+
+**New in v1.3.1**
+- **Ubuntu installer:** a `.deb` package. Double-click it, or `sudo apt install ./tracon2026_*.deb`. It adds **TRACON 2026** to the app menu and a `tracon2026` command.
+- **GitHub builds the installers:** every release automatically gets the Windows installer and the Ubuntu `.deb`, built and tested by GitHub. You no longer need to build them on your own PC.
+- A test suite (`python tests/run_all.py`) that GitHub runs on every change.
+- **Zoom fixed:** map labels no longer pile up on each other or on aircraft tags (tags win; less important labels step aside). Zoom range 80% to 600%, and a **Reset view** button under the zoom buttons (or HOME).
 
 **New in v1.3: the 2026 look**
 - A new screen layout: top bar (score, rating, clock, progress, wind, traffic source, speed buttons), map-layer buttons on the left, a modern radar scope, flight-strip cards with **Accept** / **Release** buttons, and a selected-aircraft panel with a vertical profile.
@@ -36,19 +52,27 @@ Work the **Central Coast TRACON** (Santa Maria, San Luis Obispo, Santa Barbara, 
 
 When installed this way, your settings, high scores and FAA downloads are kept in `C:\Users\<you>\.tracon2026\`. They stay there when you uninstall or upgrade.
 
-### Ubuntu (ThinkPad T480 / Dell Latitude / Raspberry Pi)
+### Ubuntu installer (.deb, no Python needed)
+1. Download `tracon2026_<version>-1_amd64.deb` from the repo's **Releases** page.
+2. Double-click it and click **Install**. Or in a terminal: `sudo apt install ./tracon2026_*_amd64.deb`
+3. Start **TRACON 2026** from the app menu, or type `tracon2026`.
+
+Settings, scores and downloads are kept in `~/.tracon2026/`. Remove it with `sudo apt remove tracon2026`. Your `~/.tracon2026` folder is kept.
+The `.deb` is for 64-bit PCs (Ubuntu 22.04 or newer). On a Raspberry Pi, use the next method.
+
+### Ubuntu from source (also Raspberry Pi)
 1. `sudo apt install python3-venv python3-pip`
-2. `cd tracon2026`
+2. `cd Tracon-main` (the unzipped folder)
 3. `./run_ubuntu.sh`
 
 A short **how-to guide** opens first. Page through it with the arrow keys. Untick **"Show this guide when TRACON starts"** (or press **D**) if you don't want it every time. Open it again any time with **G** in the menu, and switch it back on with **O**.
 
-In the menu, press **ENTER** to start a shift.
+On the start screen, pick your **Airport**, **Traffic**, **Difficulty** and **Weather**, then press **Start** (or ENTER).
 
 ---
 
 ## 2. Use real FAA data (new in v1.1). Do this once per month.
-1. In the menu, press **U**.
+1. Open **Settings → Maps & FAA data** and click **Download** next to *Real fixes and procedures (FAA CIFP)*.
 2. The game downloads the current FAA **CIFP** file (free). It reads it, then saves `airspaces/central_coast_tracon_faa.json` and switches to that airspace.
 3. You now have:
    - real fixes and airways
@@ -56,7 +80,7 @@ In the menu, press **ENTER** to start a shift.
    - aircraft that fly published **STARs** (arrivals) and **SIDs** (departures)
    - real **ILS / RNAV approaches**
 
-The FAA reissues the CIFP every 28 days. Press **U** again when a new one comes out.
+The FAA reissues the CIFP every 28 days. Download again when a new one comes out.
 
 If the download fails:
 1. Get `CIFP_YYMMDD.zip` yourself from the FAA CIFP page.
@@ -64,47 +88,54 @@ If the download fails:
 
 Other area: `python main.py --faa-update --center 33.94 -118.40 --radius 50 --name "SOCAL"`
 
-Press **A** in the menu to switch between airspaces.
+Use **Airport** on the start screen to switch between airspaces.
 
 ### Chart backdrop (optional)
-1. In the menu, press **V** to pick the FAA sectional that covers your area (Los Angeles by default).
-2. Press **C**. The game installs the one-time chart add-on (`rasterio`), downloads the sectional from the FAA, and fits it exactly under the scope.
-3. In game, press **F9** to turn the chart on or off.
+1. In the game, click the **chart** button on the left rail (or press **F9**). The first time, the game downloads the FAA sectional that covers your airport and fits it under the scope; it appears when it's ready.
+2. The chart is chosen automatically from the airport's position, using the corner coordinates in the FAA's chart specification (IAC 2). To force a different one: **Settings → Maps & FAA data → Chart backdrop**.
+3. Running from source, the one-time chart add-on (`rasterio`) installs when you use **Settings → Maps & FAA data → Download the chart now**.
 
 SkyVector and FltPlan.com show these same FAA charts. TRACON 2026 takes them straight from the FAA, because SkyVector's terms only allow attributed screenshots and FltPlan.com needs an account.
 
 ---
 
-## 3. Game modes
+## 3. The start screen
 
-| Key | Mode | What happens |
-|---|---|---|
-| 1 | **CLASSIC** | Generated traffic, like the 1988 original |
-| 2 | **LIVE-SEED** | Real aircraft entering the area come to you as handoffs. Once you accept one, you control it. If live traffic is quiet, generated traffic fills in. |
-| 3 | **LIVE-WATCH** | Real traffic on the scope, display only. Separation alerts are shown, nothing is scored. |
+| Choice | Options |
+|---|---|
+| **Airport** | a built-in sector, or any US airport (type its code or name) |
+| **Traffic** | **Live aircraft - you control them** (default) · Live aircraft - watch only · My SDR (dump1090) - you control them · My SDR - watch only · Simulated only (offline, like the original) · Flightradar24 (paid token) |
+| **Difficulty** | 1 Quiet to 5 Overload |
+| **Weather** | **Real weather** (default) · Real weather + extra storms · Clear · Low cloud · Turbulent · Stormy (simulated) |
+| **Rules** | Classic (1990 manual) · Relaxed |
 
-Other menu keys: `A` airport · `M` mode · `R` rules · `E` setup · `L` lessons · `P` demo · `←/→` level 1-5 · `↑/↓` shift length (Relaxed rules) · `S` traffic source · `H` SDR host · `T` FR24 token. Every row in the menu can also be clicked.
+Click a choice to open its list, or use TAB / the arrow keys and ENTER. **L** lessons · **P** demo · **G** how-to guide · **S** Settings · **ENTER** start · **ESC** quit.
 
-### Choosing an airport (A)
-1. Press **A** in the menu.
+Live traffic and real weather need an internet connection. If live traffic can't be reached, the game says so and fills in with simulated aircraft.
+
+### Choosing an airport
+1. Click **Airport** on the start screen (or press **A**).
 2. Pick a sector with **↑/↓** and **ENTER**, or type a code or name (for example `KSBP`, `FRESNO`, `DENVER`).
 3. Pick a search result and press **ENTER**. The program builds a 35-40 NM sector around it with its nearby airports, runways and VORs, and saves it so it appears in the list next time.
 
-Airport, runway and VOR positions come from OurAirports (public domain, sourced from FAA data). Exit fixes are generated automatically. For real fixes, airways and procedures, press **U** afterwards (FAA CIFP).
+Airport, runway and VOR positions come from OurAirports (public domain, sourced from FAA data). Exit fixes are generated automatically. For real fixes, airways and procedures, use **Settings → Maps & FAA data** afterwards (FAA CIFP).
 
-### Classic vs Relaxed rules (R)
+### Classic vs Relaxed rules
 - **CLASSIC** (default): a fixed number of aircraft over a set time. Arrivals are handed to the **tower** with `APP` near the final approach fix (the `+` on each funnel): within 200 ft of its altitude and 30° of the runway heading, or it's a missed approach. Departures wait for **release** (ENTER or `REL`). Exits are handed to **Center** within 5 NM of the exit fix at the requested altitude and speed. The session ends when all traffic is handled.
 - **RELAXED**: the v1.1 rules. Endless or timed shift, `APP` then `HO`, smaller penalties.
 
-### Setup (E)
-| Option | Choices |
+### Settings (S)
+| Tab | What's there |
 |---|---|
-| Aircraft / minutes | how many, and the time they arrive over (Classic) |
-| Weather | clear · minimums (missed approaches) · turbulent · stormy (moving storm cells; Center can be too busy) |
-| Pilots | perfect · average · lousy (missed calls, wrong readbacks, drifting) |
-| Emergencies | none · maybe · nightmare (fuel, engine, fire, closed airports) |
-| Equipment | perfect · unreliable (data blocks drop out) · off (blobs only) |
-| Wind | real METAR, or a direction and speed you choose |
+| Traffic & live data | traffic choice, SDR connection (SBS or dump1090 web), SDR computer address and ports, Flightradar24 token, fill quiet gaps with simulated aircraft, real-position marker |
+| Gameplay | rules, difficulty, aircraft per session and over how long, shift length, pilots (perfect · average · lousy), emergencies, radar equipment, how-to guide at start |
+| Weather | weather choice, real rain radar on/off, simulated wind direction and speed |
+| Display | window size, start full screen, map detail, chart backdrop at start |
+| Sound & voice | sound effects, spoken pilot readbacks |
+| Maps & FAA data | chart override, download the chart, download real FAA fixes and procedures |
+| About | version and data sources |
+
+Changes are saved as you make them.
 
 ### Lessons and demo (L, P)
 Six short lessons on the Central Coast sector: radar contact, landing, releasing a departure, separation, overflights and requests, and an emergency. Pausing is free in lessons. **F12** goes back to the menu. The demo lets the computer work a shift. It isn't perfect: see if you can beat it.
@@ -117,7 +148,8 @@ Six short lessons on the Central Coast sector: radar contact, landing, releasing
 |---|---|---|
 | `sbs` | dump1090 running with `--net` | Uses TCP port 30003. Works with every dump1090 fork. **Recommended.** |
 | `dump1090` | dump1090 web server | Tries `/data/aircraft.json`, `/data.json` and the other common paths on port 8080 |
-| `airplanes.live` | internet | Free, no key, non-commercial use, limited to 1 request per second |
+| `live` (default) | internet | adsb.lol first, airplanes.live if adsb.lol is down |
+| `airplanes.live` | internet | Free, no key, non-commercial use, limited to 1 request per second. It refused requests from GitHub's cloud servers in our tests (HTTP 403); not yet checked from a home connection. |
 | `adsb.lol` | internet | Free, no key |
 | `adsb.fi` | internet | Free, no key |
 | `fr24` | **paid** Flightradar24 API token | Put the token in `config.json` → `"fr24_token"` |
@@ -125,14 +157,14 @@ Six short lessons on the Central Coast sector: radar contact, landing, releasing
 ### Using your SDR (dump1090 on the Dell Latitude)
 1. On the Latitude: `cd ~/dump1090 && ./dump1090 --interactive --net`
 2. Find its IP address: `hostname -I`
-3. In TRACON's menu, press `S` until it shows `sbs`, press `H`, type the Latitude's IP, then press ENTER.
-4. Choose mode 2 or 3 and start.
+3. In TRACON: **Settings → Traffic & live data**. Set *SDR connection* to **SBS (port 30003)** and *SDR computer address* to the Latitude's IP.
+4. Back on the start screen, set **Traffic** to **My SDR (dump1090) - you control them** (or watch only) and start.
 
 If it says `SBS error`:
 - Open the firewall port on the Latitude: `sudo ufw allow 30003/tcp`
 - Some dump1090 forks only listen on 127.0.0.1. If yours does, add `--net-bind-address 0.0.0.0` (only if your fork supports that option).
 
-Even in CLASSIC mode, real traffic is drawn as amber ◇ "other traffic" whenever a source is set. It is never scored. Press `F3` to toggle it.
+With a live source, real traffic you aren't controlling is drawn as amber ◇ "other traffic". It is never scored. Press `F3` (or the rail button) to toggle it.
 
 ---
 
@@ -220,8 +252,19 @@ Lessons and the demo are never saved. High scores are saved to `~/.tracon2026/sc
 - **Command line:** `python main.py --no-menu --mode live-watch --source sbs --host 192.168.1.50`
 - **Build an airport from the command line:** `python main.py --airport KSBP`
 - **Self-test without graphics:** `python main.py --test 1800` (the computer controller plays for 30 simulated minutes)
+- **Full test suite:** `python tests/run_all.py`
+- **Ubuntu .deb on your own machine:** `pip install pyinstaller`, then `python3 -m PyInstaller packaging/tracon.spec --noconfirm` and `bash packaging/linux/build_deb.sh`
 
-## 9. Building the Windows installer yourself
+## 9. Building the installers
+
+### Automatic (GitHub)
+GitHub builds both installers for you (`.github/workflows/build.yml`):
+- **Every push:** runs the tests, then builds the Windows installer and the Ubuntu `.deb`. Open the run on the repo's **Actions** tab; the files are under **Artifacts** at the bottom.
+- **Every release:** create a release with a new tag (for example `v1.3.1`) and GitHub attaches `TRACON2026-Setup-<version>.exe` and `tracon2026_<version>-1_amd64.deb` to it after about 10 minutes.
+
+The version in `tracon/__init__.py` decides the file names, so bump it before tagging.
+
+### On your own PC (Windows)
 1. Install **Python 3.10+** from python.org (tick "Add python.exe to PATH").
 2. Install **Inno Setup** (free) from https://jrsoftware.org/isdl.php. Version 6 or 7 both work.
 3. Double-click `build_windows_installer.bat` in the TRACON folder.
@@ -234,6 +277,8 @@ The script makes its own build environment (`.venv-build`), runs the self-test, 
 - **FAA airspace:** procedures are simplified to fix-to-fix legs with their altitude and speed limits. Arcs, holds-in-lieu and missed approaches are not flown.
 - The chart backdrop uses only the main body of one sectional. The legend margins are not trimmed.
 - Wind is one simple wind for the whole sector (1.5x stronger aloft). Terrain is not modelled.
+- Real radar is drawn for you to see; pilots only ask to deviate around the simulated storm cells ("Real weather + extra storms" or "Stormy"), not around real radar echoes yet.
+- The Commands pop-out window uses pygame-ce's second-window support. It was tested on a virtual display; if your desktop has trouble with it, use the Commands tab.
 - Built airport sectors and the six original-style sectors use generated exit fixes and a generated final approach fix (5 NM, about 300 ft per mile). The FAA update (U) replaces them with the published ones.
 - The demo's computer controller is good but not perfect, especially in busy or stormy sessions.
 - The Windows installer is unsigned, so SmartScreen warns the first time it runs.

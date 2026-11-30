@@ -11,6 +11,7 @@ from .aircraft import INCOMING, OWNED, HANDED, WAITING
 from .geo import bearing, dist, move
 
 TOP_H, RAIL_W, PANEL_W, CMD_H = 56, 60, 380, 76
+ZOOM_MIN, ZOOM_MAX = 0.8, 6.0
 SEL_H = 196                                  # selected-aircraft section at the bottom of the panel
 BLOCK_W, BLOCK_H = 112, 46
 # Data-block positions by numeric-keypad direction (7 8 9 / 4 5 6 / 1 2 3), like a real STARS scope.
@@ -19,8 +20,29 @@ KEYPAD = {9: (18, -42), 6: (22, -23), 3: (18, 12), 8: (-56, -66), 2: (-56, 20),
 AUTO_ORDER = (9, 3, 7, 1, 6, 4, 8, 2)
 LOGCOL = {"green": S.TEXT2, "yellow": S.WARN, "red": S.ALARM_TXT, "cyan": S.ACCENT, "white": S.TEXT,
           "grey": S.FAINT, "amber": S.LIVE}
+CAT_COL = {"VFR": (61, 220, 132), "MVFR": (90, 160, 255), "IFR": (255, 90, 78), "LIFR": (230, 110, 230)}
 LAYERS = [("rings", "Range rings"), ("fixes", "All fixes"), ("airways", "Airways"), ("airspace", "Airspace"),
-          ("chart", "Chart backdrop (F9)"), ("live", "Live traffic (F3)"), ("weather", "Weather")]
+          ("chart", "Chart backdrop (F9)"), ("live", "Live traffic (F3)"), ("real", "Real position of live aircraft"),
+          ("weather", "Weather")]
+
+COMMAND_GROUPS = [
+    ("Turning", [("H", "H270", "fly heading 270 (shortest turn)"), ("L", "L090", "turn left to heading 090"),
+                 ("R", "R090", "turn right to heading 090"), ("DCT ", "DCT GVO", "fly direct to a fix, exit or airport"),
+                 ("HOLD ", "HOLD GVO", "hold at a fix")]),
+    ("Altitude", [("D", "D50", "descend to 5,000 ft (hundreds of feet)"), ("C", "C120", "climb to 12,000 ft"),
+                  ("X", "X", "expedite the climb or descent")]),
+    ("Speed", [("S", "S210", "speed 210 knots")]),
+    ("Approach", [("APP", "APP", "cleared approach to the active runway (hands it to the tower in Classic)"),
+                  ("APP ", "APP 30", "cleared approach, runway 30"), ("ILS ", "ILS 30", "a specific approach type"),
+                  ("GA", "GA", "go around")]),
+    ("Handoffs", [("ACC", "ACC", "accept a handoff (or ENTER / Accept button)"),
+                  ("REL", "REL", "release a departure waiting at the runway"),
+                  ("HO", "HO", "hand off: to Center at the exit, or the tower (Relaxed)")]),
+    ("Routes (FAA data)", [("RTE", "RTE", "resume the published route"), ("DVIA", "DVIA", "descend via the arrival"),
+                           ("CVIA", "CVIA", "climb via the departure")]),
+    ("Tags", [("DB", "DB1-DB9", "move the data block (keypad layout), DB5 = automatic"),
+              ("F10", "F10", "put every data block back to automatic")]),
+]
 
 HELP = """COMMANDS  (type, then ENTER - callsign optional if an aircraft is selected)
   H270 / L270 / R270   heading (shortest / turn left / turn right)
@@ -57,7 +79,12 @@ class UI:
         self.sim = sim
         self.cfg = cfg
         self.audio = audio
-        self.screen = pygame.display.set_mode(tuple(cfg.get("window", [1600, 960])), pygame.RESIZABLE)
+        if cfg.get("fullscreen") and pygame.display.get_surface() is not None and \
+                pygame.display.get_surface().get_flags() & pygame.FULLSCREEN:
+            self.screen = pygame.display.get_surface()
+        else:
+            self.screen = pygame.display.set_mode(tuple(cfg.get("window", [1600, 960])), pygame.RESIZABLE)
+        self.fullscreen = bool(self.screen.get_flags() & pygame.FULLSCREEN)
         from . import __version__
         pygame.display.set_caption(f"TRACON 2026 v{__version__} - " + sim.airspace.name)
         self.text = ""
@@ -75,15 +102,19 @@ class UI:
         self.buttons = []                 # (rect, callback) rebuilt every frame
         self.tab = "strips"
         self.strip_scroll = 0
-        self.fullscreen = False
+        self.cmd_scroll = 0
+        self.pop_scroll = 0
+        self.popout = None               # Commands in a window of their own
+        self.pop_buttons = []
         self.radar_t = 0.0                # history dots are sampled at radar rate (4.8 s)
         self.detail = int(cfg.get("map_detail", 1))
         self.layers = {"rings": True, "fixes": self.detail >= 2, "airways": self.detail >= 1,
                        "airspace": self.detail >= 1, "chart": bool(cfg.get("chart_backdrop", False)),
-                       "weather": True}
+                       "weather": True, "real": bool(cfg.get("show_real_marker", True))}
         self.chart = None                 # optional FAA sectional backdrop (F9)
         self._chart_cache = (None, None)
         self.wx_line = ""
+        self._radar_scaled = (None, None)
         try:
             from .charts import load_backdrop
             m = load_backdrop(sim.airspace.center)
@@ -151,14 +182,61 @@ class UI:
             sim.say(f"live traffic {'ON' if sim.show_live_overlay else 'OFF'}", "cyan")
             return
         if name == "chart" and self.chart is None:
-            sim.say("no chart backdrop yet - press C in the menu to download one", "yellow")
+            self.fetch_chart()
             return
         self.layers[name] = not self.layers[name]
         if name == "chart":
             self.cfg["chart_backdrop"] = self.layers["chart"]
+        if name == "real":
+            self.cfg["show_real_marker"] = self.layers["real"]
+
+    def fetch_chart(self):
+        """First time the chart layer is switched on: download the airport's sectional in the background."""
+        from . import charts
+        sim = self.sim
+        if getattr(self, "_chart_job", None) is not None and self._chart_job.is_alive():
+            sim.say("chart still downloading...", "cyan")
+            return
+        if not charts.available():
+            sim.say("The chart add-on isn't installed - open Settings > Maps & FAA data > Download chart", "yellow")
+            return
+        name = charts.chart_for(sim.airspace.center, self.cfg.get("chart_override", ""))
+        if name is None:
+            sim.say("No FAA sectional chart covers this airport", "yellow")
+            return
+        sim.say(f"Downloading the {name} sectional for the backdrop - it appears when ready", "cyan")
+        import threading
+
+        def job():
+            try:
+                charts.make_for(sim.airspace.center, sim.airspace.radius,
+                                self.cfg.get("chart_override", ""), progress=lambda m: None)
+                self._chart_ready = True
+            except Exception as e:  # noqa: BLE001
+                self._chart_error = str(e)[:90]
+        self._chart_ready, self._chart_error = False, None
+        self._chart_job = threading.Thread(target=job, daemon=True)
+        self._chart_job.start()
+
+    def _poll_chart(self):
+        if getattr(self, "_chart_ready", False):
+            self._chart_ready = False
+            from .charts import load_backdrop
+            m = load_backdrop(self.sim.airspace.center)
+            if m:
+                self.chart = (pygame.image.load(m["png"]).convert(), float(m["half_nm"]))
+                self._chart_cache = (None, None)
+                self.layers["chart"] = True
+                self.cfg["chart_backdrop"] = True
+                self.sim.say("Chart backdrop ready", "cyan")
+        if getattr(self, "_chart_error", None):
+            self.sim.say("Chart download failed: " + self._chart_error, "red")
+            self._chart_error = None
 
     def layer_on(self, name):
-        return self.sim.show_live_overlay if name == "live" else (self.chart_on if name == "chart" else self.layers[name])
+        if name == "live":
+            return self.sim.show_live_overlay
+        return self.chart_on if name == "chart" else self.layers[name]
 
     def prefill(self, verb):
         sel = self.sim.selected
@@ -169,6 +247,8 @@ class UI:
     # ----------------------------------------------------------------- events
     def handle(self, ev):
         sim = self.sim
+        if self.is_popout_event(ev):
+            return
         if ev.type == pygame.TEXTINPUT:
             if ev.text.isprintable():
                 self.text += ev.text.upper()
@@ -226,11 +306,11 @@ class UI:
                 if self.audio:
                     self.audio.ok = self.sound and bool(self.audio.sounds)
             elif k == pygame.K_PAGEUP:
-                self.zoom = min(6.0, self.zoom * 1.25)
+                self._zoom(1.25)
             elif k == pygame.K_PAGEDOWN:
-                self.zoom = max(0.4, self.zoom / 1.25)
+                self._zoom(1 / 1.25)
             elif k == pygame.K_HOME:
-                self.zoom, self.pan = 1.0, [0.0, 0.0]
+                self.reset_view()
             elif k == pygame.K_F11:
                 self.fullscreen = not self.fullscreen
                 if self.fullscreen:
@@ -242,18 +322,26 @@ class UI:
             mx, my = pygame.mouse.get_pos()
             if self.scope_rect().collidepoint(mx, my):
                 before = self.to_nm(mx, my)
-                self.zoom = max(0.4, min(6.0, self.zoom * (1.15 if ev.y > 0 else 1 / 1.15)))
+                self.zoom = max(ZOOM_MIN, min(ZOOM_MAX, self.zoom * (1.15 if ev.y > 0 else 1 / 1.15)))
                 after = self.to_nm(mx, my)
                 self.pan[0] += before[0] - after[0]
                 self.pan[1] += before[1] - after[1]
             elif mx > self.screen.get_width() - PANEL_W:
-                self.strip_scroll = max(0, self.strip_scroll - ev.y * 40)
+                if self.tab == "commands":
+                    self.cmd_scroll = max(0, self.cmd_scroll - ev.y * 40)
+                else:
+                    self.strip_scroll = max(0, self.strip_scroll - ev.y * 40)
         elif ev.type == pygame.MOUSEBUTTONDOWN:
             if ev.button == 1:
                 for rect, cb in reversed(self.buttons):
                     if rect.collidepoint(ev.pos):
                         cb()
                         return
+                close = self.pick(ev.pos, radius=10)
+                if close is not None and self.scope_rect().collidepoint(ev.pos) and \
+                        not (pygame.key.get_mods() & (pygame.KMOD_CTRL | pygame.KMOD_SHIFT)):
+                    self.click(ev.pos)                   # a click right on a target always selects it
+                    return
                 hit = self.pick_block(ev.pos)
                 if hit is not None:                      # grab a data block to move it
                     a, rect, off = hit
@@ -355,9 +443,21 @@ class UI:
                 best, bd = f, d
         return best
 
+    def _real_points(self, drawn):
+        """Screen points of the real-position markers that will be drawn this frame."""
+        if not self.layers.get("real"):
+            return []
+        now, pts = time.time(), []
+        for a, px, py in drawn:
+            real = getattr(a, "real", None)
+            if real is not None and not getattr(a, "follow_real", True) and now - real[5] <= 30:
+                pts.append(self.to_px(real[0], real[1]))
+        return pts
+
     def _block_offsets(self, drawn):
         """Manual positions first (dragged or DBn), then auto positions avoid them."""
         out, placed = {}, []
+        extra = self._real_points(drawn)
         for a, px, py in drawn:
             off = getattr(a, "db_off", None)
             key = getattr(a, "db_key", None)
@@ -373,7 +473,8 @@ class UI:
             for k in AUTO_ORDER:
                 cx, cy = KEYPAD[k]
                 r = pygame.Rect(px + cx, py + cy, BLOCK_W, BLOCK_H)
-                if r.collidelist(placed) < 0 and not any(r.collidepoint(qx, qy) for b, qx, qy in drawn if b is not a):
+                if (r.collidelist(placed) < 0 and not any(r.collidepoint(qx, qy) for b, qx, qy in drawn if b is not a)
+                        and not any(r.inflate(70, 20).collidepoint(q) for q in extra)):
                     best = (cx, cy)
                     break
             out[a.uid] = best
@@ -398,11 +499,14 @@ class UI:
         scr = self.screen
         scr.fill(S.BG)
         self.buttons = []
+        self._poll_chart()
         r = self.scope_rect()
         scr.blit(S.radial_bg(r.size), r.topleft)
         scr.set_clip(r)
+        self._layout_traffic()
         self.draw_map()
         self.draw_weather()
+        self._flush_labels()
         self.draw_traffic()
         self.draw_scope_overlays()
         scr.set_clip(None)
@@ -414,6 +518,7 @@ class UI:
             self.draw_help()
         if self.sim.over:
             self.draw_over()
+        self.draw_popout()
 
     # ----------------------------------------------------------------- top bar
     def draw_top(self):
@@ -473,6 +578,14 @@ class UI:
         cw = S.width(label, 12, 500, True) + 20
         S.chip(scr, (rx - cw, TOP_H // 2 - 14), label, mono=True, h=28)
         rx -= cw + 8
+        obs = getattr(sim, "metar", {}).get(ap.id)
+        if obs:
+            cat = obs["category"]
+            pw = S.width(cat, 11, 700) + 14
+            pill = pygame.Rect(rx - pw, TOP_H // 2 - 10, pw, 20)
+            S.rrect(scr, pill, CAT_COL.get(cat, S.MUTED), None, 5)
+            S.text(scr, cat, pill.center, S.BG, 11, 700, anchor="center")
+            rx -= pw + 8
         nlive = sum(1 for a in sim.aircraft if a.live)
         if sim.feed is not None:
             age = time.time() - sim.feed.last_ok if sim.feed.last_ok else None
@@ -519,11 +632,15 @@ class UI:
         _, h = scr.get_size()
         pygame.draw.rect(scr, S.BAR, (0, TOP_H, RAIL_W, h - TOP_H - CMD_H))
         pygame.draw.line(scr, S.LINE, (RAIL_W - 1, TOP_H), (RAIL_W - 1, h - CMD_H))
-        y = TOP_H + 12
         mouse = pygame.mouse.get_pos()
         tip = None
+        n_low = 4                                          # zoom in, zoom out, reset view, help
+        low_top = h - CMD_H - 8 - n_low * 46
+        step = max(36, min(50, (low_top - TOP_H - 20) // len(LAYERS)))
+        size = min(44, step - 4)
+        y = TOP_H + 10
         for name, label in LAYERS:
-            r = pygame.Rect(8, y, 44, 44)
+            r = pygame.Rect(30 - size // 2, y, size, size)
             on = self.layer_on(name)
             live = name == "live"
             if on:
@@ -533,17 +650,18 @@ class UI:
             self.buttons.append((r, lambda n=name: self.toggle_layer(n)))
             if r.collidepoint(mouse):
                 tip = (label + (" - on" if on else " - off"), r)
-            y += 50
-        y = h - CMD_H - 12 - 44 * 3 - 12
-        for name, cb, label in (("plus", lambda: self._zoom(1.25), "Zoom in"),
-                                ("minus", lambda: self._zoom(1 / 1.25), "Zoom out"),
+            y += step
+        y = max(y + 6, low_top)
+        for name, cb, label in (("plus", lambda: self._zoom(1.25), "Zoom in (wheel / PAGE UP)"),
+                                ("minus", lambda: self._zoom(1 / 1.25), "Zoom out (wheel / PAGE DOWN)"),
+                                ("fit", self.reset_view, "Reset view (HOME)"),
                                 ("help", lambda: setattr(self, "show_help", not self.show_help), "Commands (F1)")):
-            r = pygame.Rect(8, y, 44, 44)
+            r = pygame.Rect(8, y, 44, 42)
             S.icon(scr, name, r.center, S.MUTED, 18)
             self.buttons.append((r, cb))
             if r.collidepoint(mouse):
                 tip = (label, r)
-            y += 50
+            y += 46
         if tip:
             lab, r = tip
             tw = S.width(lab, 12, 500) + 16
@@ -551,8 +669,11 @@ class UI:
             S.rrect(scr, tr, S.CARD, S.CARD_LINE, 6)
             S.text(scr, lab, tr.center, S.TEXT2, 12, 500, anchor="center")
 
+    def reset_view(self):
+        self.zoom, self.pan = 1.0, [0.0, 0.0]
+
     def _zoom(self, f):
-        self.zoom = max(0.4, min(6.0, self.zoom * f))
+        self.zoom = max(ZOOM_MIN, min(ZOOM_MAX, self.zoom * f))
 
     # ----------------------------------------------------------------- scope
     def draw_chart(self):
@@ -604,8 +725,8 @@ class UI:
             for f in sp.map_fixes:
                 px, py = self.to_px(f.x, f.y)
                 pygame.draw.polygon(scr, S.FAINT, [(px, py - 3), (px - 3, py + 2), (px + 3, py + 2)], 1)
-                if self.zoom >= 1.6:
-                    S.text(scr, f.id, (px + 5, py - 6), S.FAINT, 10)
+                if self.zoom >= 2.0:
+                    self._lab(5, f.id, (px + 5, py - 6), S.FAINT, 10)
         for ap in sp.airports:
             closed = ap.id in sim.closed
             for rw in ap.runways:
@@ -628,14 +749,14 @@ class UI:
                 ip = self.to_px(rw.if_x, rw.if_y)
                 pygame.draw.circle(scr, S.FIX, ip, 3, 1)
                 if self._label_approach(ap):
-                    S.text(scr, f"{rw.faf_id} {rw.faf_alt // 100:03d}", (fp[0] + 6, fp[1] + 2), S.FIX_TXT, 10, mono=True)
-                    S.text(scr, rw.if_id, (ip[0] + 6, ip[1] + 2), S.FIX_TXT, 10, mono=True)
+                    self._lab(3, f"{rw.faf_id} {rw.faf_alt // 100:03d}", (fp[0] + 6, fp[1] + 2), S.FIX_TXT, 10, mono=True)
+                    self._lab(4, rw.if_id, (ip[0] + 6, ip[1] + 2), S.FIX_TXT, 10, mono=True)
             px, py = self.to_px(ap.x, ap.y)
             name = ap.id[1:] if len(ap.id) == 4 and ap.id[0] == "K" else ap.id
             if closed:
-                S.text(scr, f"{name} CLOSED", (px + 9, py + 5), S.ALARM_TXT, 12, 600)
+                self._lab(0, f"{name} CLOSED", (px + 9, py + 5), S.ALARM_TXT, 12, 600)
             else:
-                S.text(scr, f"{name} {rw.id}", (px + 9, py + 5), S.TEXT2, 12, 600)
+                self._lab(1, f"{name} {rw.id}", (px + 9, py + 5), S.TEXT2, 12, 600)
         seen = set()
         for f in sp.fixes.values():
             if f.kind in ("AIRPORT", "FIX", "ENRT", "EXIT", "FAF", "IF") or id(f) in seen:
@@ -644,21 +765,61 @@ class UI:
             px, py = self.to_px(f.x, f.y)
             if f.kind == "GATE":
                 pygame.draw.polygon(scr, S.FAINT, [(px, py - 5), (px - 5, py + 3), (px + 5, py + 3)], 1)
-                S.text(scr, f"{f.id} {f.in_alt // 100:03d}", (px + 8, py - 7), S.FAINT, 11)
+                self._lab(2, f"{f.id} {f.in_alt // 100:03d}", (px + 8, py - 7), S.FAINT, 11)
             else:
                 pygame.draw.polygon(scr, S.FIX, [(px, py - 6), (px - 6, py + 4), (px + 6, py + 4)], 1)
-                S.text(scr, f.id, (px + 9, py - 6), S.FIX_TXT, 12, 500)
+                self._lab(2, f.id, (px + 9, py - 6), S.FIX_TXT, 12, 500)
 
     def _label_approach(self, ap):
         """Approach-fix labels: main airport, the selected arrival's airport, or when zoomed / all fixes on."""
-        if self.zoom >= 1.3 or self.layers["fixes"]:
+        if self.zoom >= 2.0 or self.layers["fixes"]:
             return True
         main = self.sim.airspace.raw.get("main_airport") or self.sim.airspace.airports[0].id
         sel = self.sim.selected
         return ap.id == main or (sel is not None and not sel.live and sel.dest is ap and sel.kind == "ARR")
 
+    def _radar_surface(self):
+        """Decode new radar images on the main thread; start/pause fetching with the weather layer."""
+        rd = getattr(self.sim, "radar", None)
+        if rd is None:
+            return None
+        if self.layers["weather"]:
+            rd.start()
+        else:
+            rd.pause()
+            return None
+        if rd.png is not None and getattr(self, "_radar_ver", -1) != rd.version:
+            import io
+            try:
+                img = pygame.image.load(io.BytesIO(rd.png)).convert_alpha()
+                img.fill((255, 255, 255, 125), special_flags=pygame.BLEND_RGBA_MULT)   # see the map through it
+                self._radar_img = (img, rd.bbox)
+                self._radar_scaled = (None, None)
+            except pygame.error:
+                self._radar_img = None
+            self._radar_ver = rd.version
+        return getattr(self, "_radar_img", None)
+
+    def draw_radar(self):
+        got = self._radar_surface()
+        if not got:
+            return
+        img, (lon0, lat0, lon1, lat1) = got
+        proj = self.sim.airspace.proj
+        x0, y0 = proj.to_xy(lat1, lon0)          # top-left (north-west)
+        x1, y1 = proj.to_xy(lat0, lon1)          # bottom-right (south-east)
+        p0, p1 = self.to_px(x0, y0), self.to_px(x1, y1)
+        size = (max(1, p1[0] - p0[0]), max(1, p1[1] - p0[1]))
+        if size[0] > 6000 or size[1] > 6000:
+            return
+        key = (size, getattr(self, "_radar_ver", 0))
+        if self._radar_scaled[0] != key:
+            self._radar_scaled = (key, pygame.transform.smoothscale(img, size))
+        self.screen.blit(self._radar_scaled[1], p0)
+
     def draw_weather(self):
         sim = self.sim
+        self.draw_radar()
         if not sim.storms or not self.layers["weather"]:
             return
         s = self.scale()
@@ -680,13 +841,45 @@ class UI:
                     pairs.append((d, a, b))
         return sorted(pairs, key=lambda p: p[0])
 
-    def draw_traffic(self):
-        scr, sim = self.screen, self.sim
-        now = time.time()
+    def _layout_traffic(self):
+        """Where every target and data block goes this frame. Map labels then keep clear of them."""
+        sim = self.sim
         show = [a for a in sim.aircraft if a.state != WAITING
                 and not (a.live and not (sim.mode == "live-watch" or sim.show_live_overlay))]
         drawn = [(a, *self.to_px(a.disp_x, a.disp_y)) for a in show]
         offsets = self._block_offsets(drawn)
+        self._traffic = (show, drawn, offsets)
+        occ = []
+        for a, px, py in drawn:
+            occ.append(pygame.Rect(px - 9, py - 9, 18, 18))
+            if sim.tag_visible(a):
+                ox, oy = offsets[a.uid]
+                occ.append(pygame.Rect(px + ox - 2, py + oy - 2, BLOCK_W + 4, BLOCK_H + 4))
+        for q in self._real_points(drawn):
+            occ.append(pygame.Rect(q[0] - 7, q[1] - 7, 70, 16))
+        self._occupied = occ
+        self._labels = []
+
+    def _lab(self, prio, txt, pos, col, size, weight=400, mono=False):
+        """Queue a map label; drawn later in priority order, skipped if it would overlap."""
+        self._labels.append((prio, txt, pos, col, size, weight, mono))
+
+    def _flush_labels(self):
+        scr = self.screen
+        placed = list(self._occupied)
+        for prio, txt, pos, col, size, weight, mono in sorted(self._labels, key=lambda l: l[0]):
+            w, h = S.font(size, weight, mono).size(str(txt))
+            r = pygame.Rect(pos[0], pos[1], w, h)
+            if prio > 0 and r.inflate(4, 2).collidelist(placed) >= 0:
+                continue                      # would sit on a target, a tag or a more important label
+            S.text(scr, txt, pos, col, size, weight, mono)
+            placed.append(r.inflate(4, 2))
+        self._labels = []
+
+    def draw_traffic(self):
+        scr, sim = self.screen, self.sim
+        now = time.time()
+        show, drawn, offsets = self._traffic
         self.block_rects = []
         for d, a, b in self.conflict_pairs():
             S.dashed_line(scr, S.ALARM, self.to_px(a.disp_x, a.disp_y), self.to_px(b.disp_x, b.disp_y), 3, 3, 2)
@@ -771,6 +964,25 @@ class UI:
             S.text(scr, l2, (brect.x, brect.y + 15), S.ACCENT_SOFT if a is sel else txt2, 13, mono=True)
             S.text(scr, l3, (brect.x, brect.y + 30), (143, 182, 196) if a is sel and l3col is txt2 else l3col,
                    13, mono=True)
+        if self.layers["real"]:
+            self._draw_real_markers(drawn)
+
+    def _draw_real_markers(self, drawn):
+        """Faint outline where a live aircraft you've taken over really is (its real flight carries on)."""
+        scr = self.screen
+        now = time.time()
+        for a, px, py in drawn:
+            real = getattr(a, "real", None)
+            if real is None or getattr(a, "follow_real", True) or now - real[5] > 30:
+                continue
+            rx, ry = self.to_px(real[0], real[1])
+            if abs(rx - px) + abs(ry - py) < 6:
+                continue
+            col = S.blend(S.SCOPE_IN, S.LIVE, 0.55)
+            S.dashed_line(scr, S.blend(S.SCOPE_IN, S.LIVE, 0.35), (px, py), (rx, ry), 2, 4, 1)
+            pygame.draw.polygon(scr, col, [(rx, ry - 5), (rx + 5, ry), (rx, ry + 5), (rx - 5, ry)], 1)
+            if self.zoom >= 1.3:
+                S.text(scr, f"real {int(real[2]) // 100:03d}", (rx + 8, ry - 6), col, 10, mono=True)
 
     def _draw_intent(self, a, px, py):
         scr = self.screen
@@ -828,6 +1040,9 @@ class UI:
             x = S.text(scr, lab, (x + 14, y), S.MUTED, 12).right + 14
         if self.layers["rings"]:
             S.text(scr, "Range rings 10 NM", (x, y), S.MUTED, 12)
+        if getattr(self, "_radar_img", None) is not None and self.layers["weather"]:
+            from .radar import CREDIT
+            S.text(scr, CREDIT, (r.right - 12, r.bottom - 20), S.FAINT, 11, anchor="topright")
         # paused
         if self.paused:
             S.chip(scr, (r.centerx - 70, r.y + 14), "PAUSED · F5 to resume", col=S.WARN, h=28, size=13)
@@ -883,7 +1098,8 @@ class UI:
         # tabs
         x = x0 + 12
         ty = TOP_H + 4
-        for key, label in (("strips", "Strips"), ("messages", "Messages"), ("weather", "Weather")):
+        for key, label in (("strips", "Strips"), ("messages", "Messages"), ("weather", "Weather"),
+                           ("commands", "Commands")):
             tw = S.width(label, 13, 600) + 20
             r = pygame.Rect(x, ty, tw, 36)
             on = self.tab == key
@@ -902,6 +1118,8 @@ class UI:
             self._draw_strips(area)
         elif self.tab == "messages":
             self._draw_messages(area)
+        elif self.tab == "commands":
+            self.buttons.extend(self._draw_commands(scr, area, "cmd_scroll", popout_button=True))
         else:
             self._draw_weather_tab(area)
         scr.set_clip(None)
@@ -1025,7 +1243,7 @@ class UI:
         elif a.kind == "ARR" and a.dest:
             st, col = a.dest.id, S.TEXT2
         elif a.exit_gate:
-            req = getattr(a, "exit_req", a.exit_gate.exit_alt) // 100
+            req = int(getattr(a, "exit_req", a.exit_gate.exit_alt) or 0) // 100
             st = f"{a.exit_gate.id} {req:03d}/{getattr(a, 'exit_spd', 0)}" if sim.classic else f"{a.exit_gate.id} {req:03d}+"
             col = S.TEXT2
         else:
@@ -1059,6 +1277,174 @@ class UI:
         self.strip_rects.append((r, a))
         return r.bottom
 
+    def command_sections(self):
+        """Commands for the selected aircraft first (with its real values), then the full list."""
+        a = self.sim.selected
+        out = []
+        if a is not None and not a.live:
+            now = []
+            cs = a.callsign
+            if a.state == INCOMING:
+                now.append(("ACC", "accept the handoff - it's waiting for you"))
+            elif a.state == WAITING:
+                now.append(("REL", "release it for take-off" if a.release_at is None else "already released"))
+            elif a.state == OWNED:
+                sugg = self.suggestions()
+                if a.kind == "ARR" and a.dest:
+                    rw = a.dest.active
+                    if hasattr(rw, "faf_alt"):
+                        now.append((f"D{rw.faf_alt // 100}", f"descend to {rw.faf_alt:,} ft - the final approach fix "
+                                                              f"({rw.faf_id}) altitude"))
+                        now.append((f"DCT {rw.if_id}", f"direct to {rw.if_id}, 5 NM before the final approach fix"))
+                        now.append((f"H{int(round(rw.course - 30)) % 360 or 360:03d}",
+                                    f"a 30-degree intercept for runway {rw.id}"))
+                    now.append(("APP", f"cleared approach runway {rw.id} at {a.dest.id}"))
+                else:
+                    req = int(getattr(a, "exit_req", 0) or 0)
+                    if req:
+                        now.append((f"{'C' if req > a.alt else 'D'}{req // 100}", f"to {req:,} ft - what Center wants"))
+                    if a.exit_gate is not None:
+                        now.append((f"DCT {a.exit_gate.id}", f"direct to the exit, {a.exit_gate.id}"))
+                    spd = getattr(a, "exit_spd", 0)
+                    if spd:
+                        now.append((f"S{spd}", f"speed {spd} - what Center wants"))
+                    now.append(("HO", "hand off to Center within 5 NM of the exit"))
+                known = {c for c, _ in now}
+                for c in sugg:                      # e.g. a pilot's request
+                    if c not in known:
+                        now.insert(0, (c, "the pilot asked for this" if a.req else "suggested next step"))
+                # suggested ones first, marked
+                now = [(c, d + "  - next step") for c, d in now if c in sugg] + [(c, d) for c, d in now if c not in sugg]
+            seen, uniq = set(), []
+            for c, d in now:
+                if c not in seen:
+                    seen.add(c)
+                    uniq.append((c, d))
+            if uniq:
+                out.append((f"FOR {cs} NOW", [(f"{cs} {c}", c, d) for c, d in uniq], True))
+        prefix = f"{a.callsign} " if a is not None and not a.live else ""
+        for title, items in COMMAND_GROUPS:
+            out.append((title.upper(), [(prefix + ins if not ins.startswith("F") else "", shown, d)
+                                        for ins, shown, d in items], False))
+        return out
+
+    def _draw_commands(self, surf, area, scroll_attr, popout_button=False):
+        """Draw the command reference into surf; returns [(rect, callback)] for its clickable bits."""
+        btns = []
+        mouse = pygame.mouse.get_pos() if surf is self.screen else getattr(self, "_pop_mouse", (-1, -1))
+        y = area.y - getattr(self, scroll_attr)
+        if popout_button:
+            label = "Close the pop-out" if self.popout is not None else "Pop out  ↗"
+            b = pygame.Rect(area.right - S.width(label, 12, 500) - 20, y, S.width(label, 12, 500) + 20, 28)
+            S.button(surf, b, label, hover=b.collidepoint(mouse))
+            btns.append((b, self.toggle_popout))
+            S.text(surf, "Click one to fill in the command line", (area.x, y + 7), S.FAINT, 11)
+            y += 38
+        for title, items, hot in self.command_sections():
+            S.text(surf, title, (area.x, y), S.ACCENT if hot else S.MUTED, 11, 600)
+            y += 20
+            for ins, shown, desc in items:
+                code = shown if not hot else ins.split(" ", 1)[1]
+                cw = max(64, S.width(code, 12, 600, True) + 18)
+                lines = self._wrap_px(desc, area.w - cw - 14, 12)[:2]
+                rh = max(30, 10 + 16 * len(lines))
+                r = pygame.Rect(area.x, y, area.w, rh)
+                if ins and r.collidepoint(mouse):
+                    S.rrect(surf, r, (22, 33, 46), None, 6)
+                chip = pygame.Rect(area.x + 4, y + 4, cw, 22)
+                S.rrect(surf, chip, (11, 42, 54) if hot else S.CHIP, S.ACCENT if hot else S.CHIP_LINE, 6)
+                S.text(surf, code, chip.center, S.ACCENT, 12, 600, True, "center")
+                for i, ln in enumerate(lines):
+                    S.text(surf, ln, (chip.right + 10, y + 7 + i * 16), S.TEXT2, 12)
+                if ins:
+                    btns.append((r, lambda c=ins: self._fill_cmd(c)))
+                y += rh + 2
+            y += 8
+        content = y + getattr(self, scroll_attr) - area.y
+        if content <= area.h:
+            setattr(self, scroll_attr, 0)
+        else:
+            setattr(self, scroll_attr, max(0, min(getattr(self, scroll_attr), content - area.h + 10)))
+        return btns
+
+    def _fill_cmd(self, c):
+        self.text = c
+
+    # ----------------------------------------------------------------- Commands pop-out window
+    def toggle_popout(self):
+        if self.popout is not None:
+            self.close_popout()
+            return
+        try:
+            self.popout = pygame.Window("TRACON 2026 - Commands", (440, 760), resizable=True)
+            try:
+                self.popout.always_on_top = True
+            except Exception:  # noqa: BLE001 - not every desktop supports it
+                pass
+            if self.tab == "commands":
+                self.tab = "strips"
+        except Exception as e:  # noqa: BLE001
+            self.popout = None
+            self.sim.say(f"Couldn't open a second window here ({str(e)[:60]}) - use the Commands tab", "yellow")
+
+    def close_popout(self):
+        if self.popout is not None:
+            try:
+                self.popout.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+        self.popout = None
+
+    def is_popout_event(self, ev):
+        """True if a mouse/window event belongs to the pop-out window (handled here)."""
+        if self.popout is None:
+            return False
+        win = getattr(ev, "window", None)
+        if ev.type == pygame.WINDOWCLOSE and win is self.popout:
+            self.close_popout()
+            return True
+        if ev.type not in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION, pygame.MOUSEWHEEL):
+            return False
+        mine = (win is self.popout) if win is not None else self.popout.focused
+        if not mine:
+            return False
+        if ev.type == pygame.MOUSEMOTION:
+            self._pop_mouse = ev.pos
+        elif ev.type == pygame.MOUSEWHEEL:
+            self.pop_scroll = max(0, self.pop_scroll - ev.y * 40)
+        elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+            self._pop_mouse = ev.pos
+            for r, cb in self.pop_buttons:
+                if r.collidepoint(ev.pos):
+                    cb()
+                    break
+        return True
+
+    def draw_popout(self):
+        if self.popout is None:
+            return
+        try:
+            surf = self.popout.get_surface()
+        except Exception:  # noqa: BLE001
+            self.popout = None
+            return
+        surf.fill(S.BAR)
+        w, h = surf.get_size()
+        S.logo(surf, (24, 24), 10)
+        S.text(surf, "Commands", (44, 14), S.TEXT, 15, 700)
+        sel = self.sim.selected
+        S.text(surf, f"selected: {sel.callsign}" if sel is not None and not sel.live else "select an aircraft for "
+               "its own list", (44, 34), S.MUTED, 11)
+        pygame.draw.line(surf, S.LINE, (0, 52), (w, 52))
+        area = pygame.Rect(12, 62, w - 24, h - 74)
+        surf.set_clip(area.inflate(4, 0))
+        self.pop_buttons = self._draw_commands(surf, area, "pop_scroll")
+        surf.set_clip(None)
+        try:
+            self.popout.flip()
+        except Exception:  # noqa: BLE001
+            self.popout = None
+
     def _draw_messages(self, area):
         scr, sim = self.screen, self.sim
         y = area.bottom
@@ -1091,12 +1477,35 @@ class UI:
             for ln in self._wrap_px(self.wx_line, area.w, 12):
                 S.text(scr, ln, (x, y), S.MUTED, 12)
                 y += 17
-        y = self._section(x, y + 10, "ACTIVE RUNWAYS", S.MUTED)
+        y = self._section(x, y + 10, "AIRPORTS" + (" · LIVE METAR" if getattr(sim, "metar", None) else ""), S.MUTED)
+        from .weather import describe
         for ap in sim.airspace.airports:
             closed = ap.id in sim.closed
+            obs = getattr(sim, "metar", {}).get(ap.id)
             S.text(scr, ap.id, (x, y), S.TEXT2, 12, 600, True)
-            S.text(scr, "CLOSED" if closed else f"RWY {ap.active.id}", (x + 70, y), S.ALARM_TXT if closed else S.TEXT, 12, 600)
-            y += 20
+            S.text(scr, "CLOSED" if closed else f"RWY {ap.active.id}", (x + 58, y), S.ALARM_TXT if closed else S.TEXT, 12, 600)
+            if obs:
+                cat = obs["category"]
+                pill = pygame.Rect(area.right - S.width(cat, 10, 700) - 12, y, S.width(cat, 10, 700) + 12, 16)
+                S.rrect(scr, pill, CAT_COL.get(cat, S.MUTED), None, 4)
+                S.text(scr, cat, pill.center, S.BG, 10, 700, anchor="center")
+                y += 18
+                for ln in self._wrap_px(describe(obs).rsplit(" - ", 1)[0], area.w - 10, 11)[:2]:
+                    S.text(scr, ln, (x + 10, y), S.MUTED, 11)
+                    y += 15
+                y += 4
+            else:
+                y += 20
+            if y > area.bottom - 40:
+                break
+        rd = getattr(sim, "radar", None)
+        if rd is not None:
+            y = self._section(x, y + 8, "RADAR", S.MUTED)
+            S.text(scr, rd.status if self.layers["weather"] else "off (weather layer)", (x, y), S.TEXT2, 12)
+            y += 17
+            from .radar import CREDIT
+            S.text(scr, CREDIT, (x, y), S.FAINT, 11)
+            y += 17
         if sim.storms:
             y = self._section(x, y + 10, f"STORM CELLS · {len(sim.storms)}", S.WARN)
             S.text(scr, "Pilots will ask to deviate around them (DEV).", (x, y), S.MUTED, 12)
@@ -1168,7 +1577,7 @@ class UI:
             note = "on the glide path" if abs(diff) < 150 else f"{abs(diff):,} ft {'high' if diff > 0 else 'low'}"
             if along > span or along < 0:
                 note = f"{along:.0f} NM from the runway"
-            S.text(scr, note, (r.x + 10, r.y + 6), S.ACCENT_SOFT, 11, mono=True)
+            S.text(scr, note, (r.right - 10, r.y + 6), S.ACCENT_SOFT, 11, mono=True, anchor="topright")
             S.text(scr, f"Profile to RWY {rw.id} {rw.airport.id}", (r.x + 10, r.bottom - 18), S.MUTED, 11)
         else:
             top = max(a.alt, a.tgt_alt, getattr(a, "exit_req", 0) or 0, 1000) * 1.2

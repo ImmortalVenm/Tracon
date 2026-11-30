@@ -4,7 +4,7 @@
 ; Output: ..\Output\TRACON2026-Setup-<version>.exe
 
 #ifndef AppVersion
-  #define AppVersion "1.3.0"
+  #define AppVersion "1.4.0"
 #endif
 #define AppName "TRACON 2026"
 #define AppExe "TRACON2026.exe"
