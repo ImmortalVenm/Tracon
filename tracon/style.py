@@ -196,6 +196,12 @@ def icon(surf, name, c, col, s=20):
         pygame.draw.line(surf, col, P(4, 10), P(16, 10), 2)
     elif name == "minus":
         pygame.draw.line(surf, col, P(4, 10), P(16, 10), 2)
+    elif name == "fit":
+        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            cx, cy = x + sx * 7 * k, y + sy * 7 * k
+            pygame.draw.line(surf, col, (cx, cy), (cx - sx * 4 * k, cy), 2)
+            pygame.draw.line(surf, col, (cx, cy), (cx, cy - sy * 4 * k), 2)
+        pygame.draw.circle(surf, col, c, max(2, int(2 * k)))
     elif name == "help":
         pygame.draw.circle(surf, col, c, int(8 * k), 2)
         text(surf, "?", c, col, int(12 * k), 700, anchor="center")

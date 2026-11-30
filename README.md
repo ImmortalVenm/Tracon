@@ -8,6 +8,7 @@ Work the **Central Coast TRACON** (Santa Maria, San Luis Obispo, Santa Barbara, 
 - **Ubuntu installer:** a `.deb` package. Double-click it, or `sudo apt install ./tracon2026_*.deb`. It adds **TRACON 2026** to the app menu and a `tracon2026` command.
 - **GitHub builds the installers:** every release automatically gets the Windows installer and the Ubuntu `.deb`, built and tested by GitHub. You no longer need to build them on your own PC.
 - A test suite (`python tests/run_all.py`) that GitHub runs on every change.
+- **Zoom fixed:** map labels no longer pile up on each other or on aircraft tags (tags win; less important labels step aside). Zoom range 80% to 600%, and a **Reset view** button under the zoom buttons (or HOME).
 
 **New in v1.3: the 2026 look**
 - A new screen layout: top bar (score, rating, clock, progress, wind, traffic source, speed buttons), map-layer buttons on the left, a modern radar scope, flight-strip cards with **Accept** / **Release** buttons, and a selected-aircraft panel with a vertical profile.

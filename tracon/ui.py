@@ -11,6 +11,7 @@ from .aircraft import INCOMING, OWNED, HANDED, WAITING
 from .geo import bearing, dist, move
 
 TOP_H, RAIL_W, PANEL_W, CMD_H = 56, 60, 380, 76
+ZOOM_MIN, ZOOM_MAX = 0.8, 6.0
 SEL_H = 196                                  # selected-aircraft section at the bottom of the panel
 BLOCK_W, BLOCK_H = 112, 46
 # Data-block positions by numeric-keypad direction (7 8 9 / 4 5 6 / 1 2 3), like a real STARS scope.
@@ -226,11 +227,11 @@ class UI:
                 if self.audio:
                     self.audio.ok = self.sound and bool(self.audio.sounds)
             elif k == pygame.K_PAGEUP:
-                self.zoom = min(6.0, self.zoom * 1.25)
+                self._zoom(1.25)
             elif k == pygame.K_PAGEDOWN:
-                self.zoom = max(0.4, self.zoom / 1.25)
+                self._zoom(1 / 1.25)
             elif k == pygame.K_HOME:
-                self.zoom, self.pan = 1.0, [0.0, 0.0]
+                self.reset_view()
             elif k == pygame.K_F11:
                 self.fullscreen = not self.fullscreen
                 if self.fullscreen:
@@ -242,7 +243,7 @@ class UI:
             mx, my = pygame.mouse.get_pos()
             if self.scope_rect().collidepoint(mx, my):
                 before = self.to_nm(mx, my)
-                self.zoom = max(0.4, min(6.0, self.zoom * (1.15 if ev.y > 0 else 1 / 1.15)))
+                self.zoom = max(ZOOM_MIN, min(ZOOM_MAX, self.zoom * (1.15 if ev.y > 0 else 1 / 1.15)))
                 after = self.to_nm(mx, my)
                 self.pan[0] += before[0] - after[0]
                 self.pan[1] += before[1] - after[1]
@@ -401,8 +402,10 @@ class UI:
         r = self.scope_rect()
         scr.blit(S.radial_bg(r.size), r.topleft)
         scr.set_clip(r)
+        self._layout_traffic()
         self.draw_map()
         self.draw_weather()
+        self._flush_labels()
         self.draw_traffic()
         self.draw_scope_overlays()
         scr.set_clip(None)
@@ -534,9 +537,10 @@ class UI:
             if r.collidepoint(mouse):
                 tip = (label + (" - on" if on else " - off"), r)
             y += 50
-        y = h - CMD_H - 12 - 44 * 3 - 12
-        for name, cb, label in (("plus", lambda: self._zoom(1.25), "Zoom in"),
-                                ("minus", lambda: self._zoom(1 / 1.25), "Zoom out"),
+        y = h - CMD_H - 12 - 50 * 4 + 6
+        for name, cb, label in (("plus", lambda: self._zoom(1.25), "Zoom in (wheel / PAGE UP)"),
+                                ("minus", lambda: self._zoom(1 / 1.25), "Zoom out (wheel / PAGE DOWN)"),
+                                ("fit", self.reset_view, "Reset view (HOME)"),
                                 ("help", lambda: setattr(self, "show_help", not self.show_help), "Commands (F1)")):
             r = pygame.Rect(8, y, 44, 44)
             S.icon(scr, name, r.center, S.MUTED, 18)
@@ -551,8 +555,11 @@ class UI:
             S.rrect(scr, tr, S.CARD, S.CARD_LINE, 6)
             S.text(scr, lab, tr.center, S.TEXT2, 12, 500, anchor="center")
 
+    def reset_view(self):
+        self.zoom, self.pan = 1.0, [0.0, 0.0]
+
     def _zoom(self, f):
-        self.zoom = max(0.4, min(6.0, self.zoom * f))
+        self.zoom = max(ZOOM_MIN, min(ZOOM_MAX, self.zoom * f))
 
     # ----------------------------------------------------------------- scope
     def draw_chart(self):
@@ -604,8 +611,8 @@ class UI:
             for f in sp.map_fixes:
                 px, py = self.to_px(f.x, f.y)
                 pygame.draw.polygon(scr, S.FAINT, [(px, py - 3), (px - 3, py + 2), (px + 3, py + 2)], 1)
-                if self.zoom >= 1.6:
-                    S.text(scr, f.id, (px + 5, py - 6), S.FAINT, 10)
+                if self.zoom >= 2.0:
+                    self._lab(5, f.id, (px + 5, py - 6), S.FAINT, 10)
         for ap in sp.airports:
             closed = ap.id in sim.closed
             for rw in ap.runways:
@@ -628,14 +635,14 @@ class UI:
                 ip = self.to_px(rw.if_x, rw.if_y)
                 pygame.draw.circle(scr, S.FIX, ip, 3, 1)
                 if self._label_approach(ap):
-                    S.text(scr, f"{rw.faf_id} {rw.faf_alt // 100:03d}", (fp[0] + 6, fp[1] + 2), S.FIX_TXT, 10, mono=True)
-                    S.text(scr, rw.if_id, (ip[0] + 6, ip[1] + 2), S.FIX_TXT, 10, mono=True)
+                    self._lab(3, f"{rw.faf_id} {rw.faf_alt // 100:03d}", (fp[0] + 6, fp[1] + 2), S.FIX_TXT, 10, mono=True)
+                    self._lab(4, rw.if_id, (ip[0] + 6, ip[1] + 2), S.FIX_TXT, 10, mono=True)
             px, py = self.to_px(ap.x, ap.y)
             name = ap.id[1:] if len(ap.id) == 4 and ap.id[0] == "K" else ap.id
             if closed:
-                S.text(scr, f"{name} CLOSED", (px + 9, py + 5), S.ALARM_TXT, 12, 600)
+                self._lab(0, f"{name} CLOSED", (px + 9, py + 5), S.ALARM_TXT, 12, 600)
             else:
-                S.text(scr, f"{name} {rw.id}", (px + 9, py + 5), S.TEXT2, 12, 600)
+                self._lab(1, f"{name} {rw.id}", (px + 9, py + 5), S.TEXT2, 12, 600)
         seen = set()
         for f in sp.fixes.values():
             if f.kind in ("AIRPORT", "FIX", "ENRT", "EXIT", "FAF", "IF") or id(f) in seen:
@@ -644,14 +651,14 @@ class UI:
             px, py = self.to_px(f.x, f.y)
             if f.kind == "GATE":
                 pygame.draw.polygon(scr, S.FAINT, [(px, py - 5), (px - 5, py + 3), (px + 5, py + 3)], 1)
-                S.text(scr, f"{f.id} {f.in_alt // 100:03d}", (px + 8, py - 7), S.FAINT, 11)
+                self._lab(2, f"{f.id} {f.in_alt // 100:03d}", (px + 8, py - 7), S.FAINT, 11)
             else:
                 pygame.draw.polygon(scr, S.FIX, [(px, py - 6), (px - 6, py + 4), (px + 6, py + 4)], 1)
-                S.text(scr, f.id, (px + 9, py - 6), S.FIX_TXT, 12, 500)
+                self._lab(2, f.id, (px + 9, py - 6), S.FIX_TXT, 12, 500)
 
     def _label_approach(self, ap):
         """Approach-fix labels: main airport, the selected arrival's airport, or when zoomed / all fixes on."""
-        if self.zoom >= 1.3 or self.layers["fixes"]:
+        if self.zoom >= 2.0 or self.layers["fixes"]:
             return True
         main = self.sim.airspace.raw.get("main_airport") or self.sim.airspace.airports[0].id
         sel = self.sim.selected
@@ -680,13 +687,43 @@ class UI:
                     pairs.append((d, a, b))
         return sorted(pairs, key=lambda p: p[0])
 
-    def draw_traffic(self):
-        scr, sim = self.screen, self.sim
-        now = time.time()
+    def _layout_traffic(self):
+        """Where every target and data block goes this frame. Map labels then keep clear of them."""
+        sim = self.sim
         show = [a for a in sim.aircraft if a.state != WAITING
                 and not (a.live and not (sim.mode == "live-watch" or sim.show_live_overlay))]
         drawn = [(a, *self.to_px(a.disp_x, a.disp_y)) for a in show]
         offsets = self._block_offsets(drawn)
+        self._traffic = (show, drawn, offsets)
+        occ = []
+        for a, px, py in drawn:
+            occ.append(pygame.Rect(px - 9, py - 9, 18, 18))
+            if sim.tag_visible(a):
+                ox, oy = offsets[a.uid]
+                occ.append(pygame.Rect(px + ox - 2, py + oy - 2, BLOCK_W + 4, BLOCK_H + 4))
+        self._occupied = occ
+        self._labels = []
+
+    def _lab(self, prio, txt, pos, col, size, weight=400, mono=False):
+        """Queue a map label; drawn later in priority order, skipped if it would overlap."""
+        self._labels.append((prio, txt, pos, col, size, weight, mono))
+
+    def _flush_labels(self):
+        scr = self.screen
+        placed = list(self._occupied)
+        for prio, txt, pos, col, size, weight, mono in sorted(self._labels, key=lambda l: l[0]):
+            w, h = S.font(size, weight, mono).size(str(txt))
+            r = pygame.Rect(pos[0], pos[1], w, h)
+            if prio > 0 and r.inflate(4, 2).collidelist(placed) >= 0:
+                continue                      # would sit on a target, a tag or a more important label
+            S.text(scr, txt, pos, col, size, weight, mono)
+            placed.append(r.inflate(4, 2))
+        self._labels = []
+
+    def draw_traffic(self):
+        scr, sim = self.screen, self.sim
+        now = time.time()
+        show, drawn, offsets = self._traffic
         self.block_rects = []
         for d, a, b in self.conflict_pairs():
             S.dashed_line(scr, S.ALARM, self.to_px(a.disp_x, a.disp_y), self.to_px(b.disp_x, b.disp_y), 3, 3, 2)
@@ -1168,7 +1205,7 @@ class UI:
             note = "on the glide path" if abs(diff) < 150 else f"{abs(diff):,} ft {'high' if diff > 0 else 'low'}"
             if along > span or along < 0:
                 note = f"{along:.0f} NM from the runway"
-            S.text(scr, note, (r.x + 10, r.y + 6), S.ACCENT_SOFT, 11, mono=True)
+            S.text(scr, note, (r.right - 10, r.y + 6), S.ACCENT_SOFT, 11, mono=True, anchor="topright")
             S.text(scr, f"Profile to RWY {rw.id} {rw.airport.id}", (r.x + 10, r.bottom - 18), S.MUTED, 11)
         else:
             top = max(a.alt, a.tgt_alt, getattr(a, "exit_req", 0) or 0, 1000) * 1.2
