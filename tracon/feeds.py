@@ -149,10 +149,11 @@ def parse_readsb(aclist):
 
 
 class JSONFeed(Feed):
-    def __init__(self, urls, name, interval=5.0, headers=None, parser=None):
+    def __init__(self, urls, name, interval=5.0, headers=None, parser=None, labels=None):
         super().__init__()
         self.urls = urls if isinstance(urls, list) else [urls]
         self.name = name
+        self.labels = labels or {}           # url -> name to show once that url works
         self.interval = interval
         self.headers = headers or {}
         self.parser = parser or self._auto
@@ -188,6 +189,7 @@ class JSONFeed(Feed):
                         h = r.pop("hex", None)
                         self._put(h, **r)
                     self.good_url = url
+                    self.name = self.labels.get(url, self.name)
                     self.last_ok = time.time()
                     self.status = f"{len(rows)} targets"
                     err = None
@@ -233,6 +235,12 @@ def make_feed(cfg, center, radius_nm):
                 f"http://{h}:{p}/dump1090-fa/data/aircraft.json", f"http://{h}:{p}/data.json",
                 f"http://{h}/tar1090/data/aircraft.json"]
         return JSONFeed(urls, "SDR (dump1090)", interval=1.0).start()
+    if src == "live":                    # free feeds, in order: adsb.lol, then airplanes.live if it's down
+        lol = [f"https://api.adsb.lol/v2/point/{lat}/{lon}/{r}", f"https://api.adsb.lol/v2/lat/{lat}/lon/{lon}/dist/{r}"]
+        apl = f"https://api.airplanes.live/v2/point/{lat}/{lon}/{r}"
+        labels = {u: "adsb.lol" for u in lol}
+        labels[apl] = "airplanes.live"
+        return JSONFeed(lol + [apl], "Live ADS-B", interval=max(2.0, cfg.get("poll_s", 5)), labels=labels).start()
     if src == "airplanes.live":
         return JSONFeed(f"https://api.airplanes.live/v2/point/{lat}/{lon}/{r}", "airplanes.live",
                         interval=max(2.0, cfg.get("poll_s", 5))).start()

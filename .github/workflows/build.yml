@@ -20,6 +20,9 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Tests (sectors, lessons, screens, airport builder)
         run: python tests/run_all.py
+      - name: Online services check (METAR, radar, live ADS-B) - informational
+        continue-on-error: true
+        run: python tests/net_check.py
 
   windows:
     needs: test

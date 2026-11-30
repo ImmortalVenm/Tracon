@@ -187,6 +187,11 @@ def icon(surf, name, c, col, s=20):
         pygame.draw.line(surf, col, P(13, 5), P(13, 17), 1)
     elif name == "live":
         pygame.draw.polygon(surf, col, [P(10, 3), P(17, 10), P(10, 17), P(3, 10)], 2)
+    elif name == "real":
+        pts = [P(10, 3), P(17, 10), P(10, 17), P(3, 10)]
+        for a, b in zip(pts, pts[1:] + pts[:1]):
+            dashed_line(surf, col, a, b, 3, 2, 2)
+        pygame.draw.circle(surf, col, c, max(2, int(2 * k)))
     elif name == "weather":
         pygame.draw.circle(surf, col, P(7, 11), int(4 * k), 2)
         pygame.draw.circle(surf, col, P(12, 8), int(5 * k), 2)

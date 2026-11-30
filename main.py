@@ -31,8 +31,9 @@ DEFAULTS = {
     "fr24_token": "", "airspace": "airspaces/central_coast.json",
     "live_overlay": True, "fill_with_sim": True, "real_weather": True,
     "fallback_wind": [290, 10], "sound": True, "voice": False, "window": [1600, 960],
-    "map_detail": 1, "chart_backdrop": False, "sectional": "Los Angeles", "show_howto": True,
+    "map_detail": 1, "chart_backdrop": False, "chart_override": "", "show_howto": True,
     "rules": "classic", "weather": "clear", "pilots": "perfect", "emergencies": "none", "equipment": "perfect",
+    "traffic": "live", "weather_mode": "real", "sdr_link": "sbs", "show_real_marker": True, "radar_overlay": True,
     "traffic_count": None, "traffic_minutes": 30,
 }
 
@@ -52,7 +53,7 @@ def save_config(cfg):
     try:
         os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2)
+            json.dump({k: v for k, v in cfg.items() if not k.startswith("_")}, f, indent=2)
     except OSError:
         pass
 
@@ -88,28 +89,58 @@ def build(cfg, audio=None):
     feed = make_feed(cfg, sp.center, sp.radius) if src != "none" else None
     sim = Sim(sp, cfg, audio=audio, feed=feed, seed=cfg.get("seed"))
     sim.set_wind(fw[0], fw[1] or 0)
+    sim.radar = None
+    if cfg.get("real_weather", True) and cfg.get("radar_overlay", True):
+        from tracon.radar import Radar
+        sim.radar = Radar(sp.center, sp.radius)
     if src == "fr24" and feed is None:
         sim.say("FR24 needs an API token in config.json (fr24_token)", "red")
     return sim, wx
 
 
 def apply_weather(sim, wx, ui=None):
-    if wx is None or not wx.ready.is_set() or getattr(wx, "_applied", False):
+    """Use new METAR data whenever it arrives (every ~10 minutes): runways, runway changes, cloud base."""
+    if wx is None or not wx.ready.is_set() or getattr(wx, "_applied", -1) == wx.version:
         return
-    wx._applied = True
-    if wx.winds:
-        sim.airspace.set_wind(wx.winds)
-        main = sim.airspace.raw.get("main_airport") or sim.airspace.airports[0].id
-        mw = wx.winds.get(main) or next(iter(wx.winds.values()))
-        sim.set_wind(mw[0], mw[1])
-        parts = [f"{k[1:]} {('VRB' if v[0] is None else f'{v[0]:03d}')}/{v[1]}" for k, v in wx.winds.items()]
-        line = "WIND " + " ".join(parts)
-        sim.say(f"METAR: {line}", "cyan")
-    else:
-        line = f"WIND (sim) {sim.cfg.get('fallback_wind')}"
-        sim.say(wx.status, "yellow")
+    first = getattr(wx, "_applied", -1) == -1
+    wx._applied = wx.version
+    if not wx.winds:
+        if first:
+            sim.say(wx.status, "yellow")
+            if ui is not None:
+                ui.wx_line = f"Simulated wind {sim.cfg.get('fallback_wind')} ({wx.status})"
+        return
+    before = {ap.id: ap.active.id for ap in sim.airspace.airports}
+    sim.airspace.set_wind(wx.winds)
+    main = sim.airspace.raw.get("main_airport") or sim.airspace.airports[0].id
+    mw = wx.winds.get(main) or next(iter(wx.winds.values()))
+    sim.set_wind(mw[0], mw[1])
+    for ap in sim.airspace.airports:
+        if not first and before.get(ap.id) != ap.active.id:
+            name = ap.id[1:] if len(ap.id) == 4 and ap.id[0] == "K" else ap.id
+            sim.say(f"{name} TOWER: runway change - now using runway {ap.active.id} (wind shift). "
+                    f"Aircraft already cleared keep their runway.", "yellow")
+            if sim.audio:
+                sim.audio.play("alert")
+    obs = wx.obs.get(main) or next(iter(wx.obs.values()), None)
+    sim.metar = dict(wx.obs)
+    if obs is not None and sim.cfg.get("weather_mode", "real") in ("real", "real+storms"):
+        base = "stormy" if sim.cfg.get("weather_mode") == "real+storms" else "clear"
+        if base != "stormy":
+            if obs["category"] in ("IFR", "LIFR"):
+                base = "minimums"            # low cloud / fog: some approaches end in a go-around
+            elif (obs["gust"] or 0) >= 25:
+                base = "turbulent"
+        if base != sim.weather:
+            sim.weather = base
+            if not first:
+                sim.say(f"Weather now {obs['category']}: {base}", "cyan")
+    from tracon.weather import describe
+    line = describe(obs) if obs else "METAR ok"
+    if first:
+        sim.say(f"METAR {main}: {line}", "cyan")
     if ui is not None:
-        ui.wx_line = line
+        ui.wx_line = f"{main}: {line}"
 
 
 # ---------------------------------------------------------------------- FAA data
@@ -157,8 +188,10 @@ def chart_update(cfg, name=None, chart_file=None, progress=print):
     with open(src, "r", encoding="utf-8") as f:
         base = json.load(f)
     center, radius = tuple(base["center"]), float(base.get("radius_nm", 50))
-    path = chart_file or charts.download_sectional(name or cfg.get("sectional", "Los Angeles"), progress)
-    png = charts.build_backdrop(path, center, radius, charts.backdrop_name(center), progress=progress)
+    if chart_file:
+        png = charts.build_backdrop(chart_file, center, radius, charts.backdrop_name(center), progress=progress)
+    else:
+        png = charts.make_for(center, radius, name or cfg.get("chart_override", ""), progress)
     cfg["chart_backdrop"] = True
     save_config(cfg)
     return png
@@ -400,6 +433,9 @@ def play_session(cfg, audio, action):
         elif action == "demo":
             scfg.update(lessons.LESSON_CFG, level=2, traffic_count=12, traffic_minutes=25, seed=11,
                         airspace=cfg.get("airspace", lessons.LESSON_CFG["airspace"]))
+        elif not scfg.get("_cli_engine"):
+            from tracon import options
+            options.apply(scfg)                 # the start screen's Traffic / Weather choices
         sim, wx = build(scfg, audio)
         if lesson is not None:
             lesson.start(sim)
@@ -448,6 +484,10 @@ def play_session(cfg, audio, action):
             save_score(sim)
         if sim.feed:
             sim.feed.stop()
+        if getattr(sim, "radar", None):
+            sim.radar.stop()
+        if wx is not None:
+            wx.stop()
         if nxt != "again":
             return nxt != "quit"
 
@@ -508,6 +548,8 @@ def main():
     ap.add_argument("--airport", metavar="CODE", help="build a sector around any US airport (e.g. KSBP) and use it")
     a = ap.parse_args()
     cfg = load_config()
+    if a.mode or a.source:
+        cfg["_cli_engine"] = True               # --mode/--source given: use them as they are
     for k, v in (("mode", a.mode), ("level", a.level), ("source", a.source), ("sdr_host", a.host),
                  ("airspace", a.airspace)):
         if v is not None:
