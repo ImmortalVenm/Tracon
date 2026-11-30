@@ -4,6 +4,7 @@
 2. all six lessons can be completed by a scripted student
 3. every screen draws (hidden display)
 4. a sector can be built around any US airport
+5. v1.4: chart picker, METAR decoding, live aircraft following their real path, menus, Commands panel
 Exits non-zero if anything fails.
 """
 import os
@@ -212,11 +213,114 @@ def test_sector_builder():
             paths.WRITE_AIRSPACES = old
 
 
+def test_v14():
+    print("5. v1.4 features")
+    import math
+    import time as _t
+    import pygame
+    from tracon import options, menus
+    from tracon.charts import sectional_for
+    from tracon.weather import parse
+    # chart follows the airport (FAA IAC 2 corner coordinates)
+    for name, (lat, lon), want in (("KSMX", (34.899, -120.457), "Los Angeles"), ("KSFO", (37.619, -122.375), "San Francisco"),
+                                   ("KORD", (41.978, -87.904), "Chicago"), ("KMIA", (25.795, -80.290), "Miami")):
+        got = sectional_for(lat, lon)
+        check(f"chart for {name}", got == want, str(got))
+    # METAR decoding and flight categories
+    for raw, cat, ceil in (("KSMX 301756Z 29012G20KT 10SM CLR 18/07 A3001", "VFR", None),
+                           ("KSBP 301756Z 31008KT 1 1/2SM BR BKN008 OVC015 13/12 A3000", "IFR", 800),
+                           ("KSMX 301756Z 00000KT 1/2SM FG VV002 12/12 A3001", "LIFR", 200),
+                           ("KSBA 301753Z VRB04KT 4SM HZ BKN030 15/10 A2999", "MVFR", 3000)):
+        p = parse(raw)
+        check(f"METAR {cat}", p["category"] == cat and p["ceiling_ft"] == ceil, f"{p['category']} ceiling {p['ceiling_ft']}")
+    # traffic choice -> engine settings
+    c = {"traffic": "live", "weather_mode": "real"}
+    options.apply(c)
+    check("Traffic 'live' -> live-seed + live feed", (c["mode"], c["source"], c["real_weather"]) == ("live-seed", "live", True),
+          str((c["mode"], c["source"])))
+    # live aircraft follow their real path until instructed
+    cfg = cfg_for(airspace="airspaces/central_coast.json", mode="live-seed", fill_with_sim=False)
+    sim, _ = build(cfg)
+    lat0, lon0 = sim.airspace.center
+
+    class FakeFeed:
+        name, status, last_ok = "test", "ok", _t.time()
+
+        def __init__(self):
+            self.t, self.p = 0, {"abc": dict(lat=lat0 + 5 / 60, lon=lon0 - 20 / 60 / math.cos(math.radians(lat0)),
+                                             alt=9000, gs=240, trk=90)}
+
+        def stop(self):
+            pass
+
+        def snapshot(self, max_age=60):
+            return [dict(hex=h, lat=v["lat"], lon=v["lon"], alt=v["alt"], gs=v["gs"], track=v["trk"], callsign="TST1",
+                         type="B738", ground=False, vr=0, t=self.t) for h, v in self.p.items()]
+    f = FakeFeed()
+    sim.feed = f
+
+    def step(n):
+        for _ in range(n):
+            f.t += 1
+            v = f.p["abc"]
+            v["lon"] += v["gs"] / 3600 / 60 / math.cos(math.radians(v["lat"]))
+            sim.update(1.0)
+    step(30)
+    a = sim.seeded.get("abc")
+    x, y = sim.airspace.proj.to_xy(f.p["abc"]["lat"], f.p["abc"]["lon"])
+    check("live aircraft follows its real path", a is not None and a.follow_real and math.hypot(a.x - x, a.y - y) < 0.5,
+          "" if a is None else f"{math.hypot(a.x - x, a.y - y):.2f} NM from real")
+    if a is not None:
+        sim.command(f"{a.callsign} ACC")
+        sim.command(f"{a.callsign} H180")
+        step(40)
+        x, y = sim.airspace.proj.to_xy(f.p["abc"]["lat"], f.p["abc"]["lon"])
+        check("instruction takes it over", not a.follow_real and math.hypot(a.x - x, a.y - y) > 1.0,
+              f"{math.hypot(a.x - x, a.y - y):.1f} NM from real")
+    # menus and the Commands panel draw
+    try:
+        pygame.display.set_mode((1600, 960))
+        scr = pygame.display.get_surface()
+        mcfg = load_config()
+        mcfg["airspace"] = "airspaces/central_coast.json"
+        hooks = {"save": lambda c: None, "faa_update": None, "chart_update": None}
+        for title, rows in menus.settings_tabs(mcfg, hooks):
+            form = menus.Form(mcfg, rows)
+            form.draw(scr, 300, 130, 820)
+            if any(r.kind == "choice" for r in rows):
+                form.activate(next(i for i, r in enumerate(rows) if r.kind == "choice"))
+                form.draw_list(scr)
+        check("Settings tabs draw", True, f"{len(menus.settings_tabs(mcfg, hooks))} tabs")
+        from tracon.ui import UI
+        cfg = cfg_for(airspace="airspaces/central_coast.json", level=3, seed=5)
+        sim, _ = build(cfg)
+        ui = UI(sim, cfg, None)
+        ai = AIController(sim)
+        for _ in range(900):
+            ai.tick(0.5)
+            sim.update(0.5)
+        own = [x for x in sim.aircraft if x.state == "OWNED"]
+        sim.selected = own[0] if own else None
+        ui.tab = "commands"
+        ui.draw()
+        secs = ui.command_sections()
+        check("Commands panel", bool(secs) and (sim.selected is None or secs[0][2]), f"{len(secs)} sections")
+        ui.toggle_popout()
+        ui.draw()
+        opened = ui.popout is not None
+        ui.close_popout()
+        check("Commands pop-out window opens and closes", opened and ui.popout is None, "")
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        check("menus / Commands panel", False, "crashed")
+
+
 if __name__ == "__main__":
     test_sectors()
     test_lessons()
     test_screens()
     test_sector_builder()
+    test_v14()
     print()
     if FAILS:
         print(f"{len(FAILS)} FAILED: {', '.join(FAILS)}")

@@ -25,6 +25,25 @@ LAYERS = [("rings", "Range rings"), ("fixes", "All fixes"), ("airways", "Airways
           ("chart", "Chart backdrop (F9)"), ("live", "Live traffic (F3)"), ("real", "Real position of live aircraft"),
           ("weather", "Weather")]
 
+COMMAND_GROUPS = [
+    ("Turning", [("H", "H270", "fly heading 270 (shortest turn)"), ("L", "L090", "turn left to heading 090"),
+                 ("R", "R090", "turn right to heading 090"), ("DCT ", "DCT GVO", "fly direct to a fix, exit or airport"),
+                 ("HOLD ", "HOLD GVO", "hold at a fix")]),
+    ("Altitude", [("D", "D50", "descend to 5,000 ft (hundreds of feet)"), ("C", "C120", "climb to 12,000 ft"),
+                  ("X", "X", "expedite the climb or descent")]),
+    ("Speed", [("S", "S210", "speed 210 knots")]),
+    ("Approach", [("APP", "APP", "cleared approach to the active runway (hands it to the tower in Classic)"),
+                  ("APP ", "APP 30", "cleared approach, runway 30"), ("ILS ", "ILS 30", "a specific approach type"),
+                  ("GA", "GA", "go around")]),
+    ("Handoffs", [("ACC", "ACC", "accept a handoff (or ENTER / Accept button)"),
+                  ("REL", "REL", "release a departure waiting at the runway"),
+                  ("HO", "HO", "hand off: to Center at the exit, or the tower (Relaxed)")]),
+    ("Routes (FAA data)", [("RTE", "RTE", "resume the published route"), ("DVIA", "DVIA", "descend via the arrival"),
+                           ("CVIA", "CVIA", "climb via the departure")]),
+    ("Tags", [("DB", "DB1-DB9", "move the data block (keypad layout), DB5 = automatic"),
+              ("F10", "F10", "put every data block back to automatic")]),
+]
+
 HELP = """COMMANDS  (type, then ENTER - callsign optional if an aircraft is selected)
   H270 / L270 / R270   heading (shortest / turn left / turn right)
   A50  C50  D50        altitude in hundreds of feet (5,000)
@@ -60,7 +79,12 @@ class UI:
         self.sim = sim
         self.cfg = cfg
         self.audio = audio
-        self.screen = pygame.display.set_mode(tuple(cfg.get("window", [1600, 960])), pygame.RESIZABLE)
+        if cfg.get("fullscreen") and pygame.display.get_surface() is not None and \
+                pygame.display.get_surface().get_flags() & pygame.FULLSCREEN:
+            self.screen = pygame.display.get_surface()
+        else:
+            self.screen = pygame.display.set_mode(tuple(cfg.get("window", [1600, 960])), pygame.RESIZABLE)
+        self.fullscreen = bool(self.screen.get_flags() & pygame.FULLSCREEN)
         from . import __version__
         pygame.display.set_caption(f"TRACON 2026 v{__version__} - " + sim.airspace.name)
         self.text = ""
@@ -78,7 +102,10 @@ class UI:
         self.buttons = []                 # (rect, callback) rebuilt every frame
         self.tab = "strips"
         self.strip_scroll = 0
-        self.fullscreen = False
+        self.cmd_scroll = 0
+        self.pop_scroll = 0
+        self.popout = None               # Commands in a window of their own
+        self.pop_buttons = []
         self.radar_t = 0.0                # history dots are sampled at radar rate (4.8 s)
         self.detail = int(cfg.get("map_detail", 1))
         self.layers = {"rings": True, "fixes": self.detail >= 2, "airways": self.detail >= 1,
@@ -220,6 +247,8 @@ class UI:
     # ----------------------------------------------------------------- events
     def handle(self, ev):
         sim = self.sim
+        if self.is_popout_event(ev):
+            return
         if ev.type == pygame.TEXTINPUT:
             if ev.text.isprintable():
                 self.text += ev.text.upper()
@@ -298,13 +327,21 @@ class UI:
                 self.pan[0] += before[0] - after[0]
                 self.pan[1] += before[1] - after[1]
             elif mx > self.screen.get_width() - PANEL_W:
-                self.strip_scroll = max(0, self.strip_scroll - ev.y * 40)
+                if self.tab == "commands":
+                    self.cmd_scroll = max(0, self.cmd_scroll - ev.y * 40)
+                else:
+                    self.strip_scroll = max(0, self.strip_scroll - ev.y * 40)
         elif ev.type == pygame.MOUSEBUTTONDOWN:
             if ev.button == 1:
                 for rect, cb in reversed(self.buttons):
                     if rect.collidepoint(ev.pos):
                         cb()
                         return
+                close = self.pick(ev.pos, radius=10)
+                if close is not None and self.scope_rect().collidepoint(ev.pos) and \
+                        not (pygame.key.get_mods() & (pygame.KMOD_CTRL | pygame.KMOD_SHIFT)):
+                    self.click(ev.pos)                   # a click right on a target always selects it
+                    return
                 hit = self.pick_block(ev.pos)
                 if hit is not None:                      # grab a data block to move it
                     a, rect, off = hit
@@ -481,6 +518,7 @@ class UI:
             self.draw_help()
         if self.sim.over:
             self.draw_over()
+        self.draw_popout()
 
     # ----------------------------------------------------------------- top bar
     def draw_top(self):
@@ -1060,7 +1098,8 @@ class UI:
         # tabs
         x = x0 + 12
         ty = TOP_H + 4
-        for key, label in (("strips", "Strips"), ("messages", "Messages"), ("weather", "Weather")):
+        for key, label in (("strips", "Strips"), ("messages", "Messages"), ("weather", "Weather"),
+                           ("commands", "Commands")):
             tw = S.width(label, 13, 600) + 20
             r = pygame.Rect(x, ty, tw, 36)
             on = self.tab == key
@@ -1079,6 +1118,8 @@ class UI:
             self._draw_strips(area)
         elif self.tab == "messages":
             self._draw_messages(area)
+        elif self.tab == "commands":
+            self.buttons.extend(self._draw_commands(scr, area, "cmd_scroll", popout_button=True))
         else:
             self._draw_weather_tab(area)
         scr.set_clip(None)
@@ -1235,6 +1276,174 @@ class UI:
             cx += cw + 6
         self.strip_rects.append((r, a))
         return r.bottom
+
+    def command_sections(self):
+        """Commands for the selected aircraft first (with its real values), then the full list."""
+        a = self.sim.selected
+        out = []
+        if a is not None and not a.live:
+            now = []
+            cs = a.callsign
+            if a.state == INCOMING:
+                now.append(("ACC", "accept the handoff - it's waiting for you"))
+            elif a.state == WAITING:
+                now.append(("REL", "release it for take-off" if a.release_at is None else "already released"))
+            elif a.state == OWNED:
+                sugg = self.suggestions()
+                if a.kind == "ARR" and a.dest:
+                    rw = a.dest.active
+                    if hasattr(rw, "faf_alt"):
+                        now.append((f"D{rw.faf_alt // 100}", f"descend to {rw.faf_alt:,} ft - the final approach fix "
+                                                              f"({rw.faf_id}) altitude"))
+                        now.append((f"DCT {rw.if_id}", f"direct to {rw.if_id}, 5 NM before the final approach fix"))
+                        now.append((f"H{int(round(rw.course - 30)) % 360 or 360:03d}",
+                                    f"a 30-degree intercept for runway {rw.id}"))
+                    now.append(("APP", f"cleared approach runway {rw.id} at {a.dest.id}"))
+                else:
+                    req = int(getattr(a, "exit_req", 0) or 0)
+                    if req:
+                        now.append((f"{'C' if req > a.alt else 'D'}{req // 100}", f"to {req:,} ft - what Center wants"))
+                    if a.exit_gate is not None:
+                        now.append((f"DCT {a.exit_gate.id}", f"direct to the exit, {a.exit_gate.id}"))
+                    spd = getattr(a, "exit_spd", 0)
+                    if spd:
+                        now.append((f"S{spd}", f"speed {spd} - what Center wants"))
+                    now.append(("HO", "hand off to Center within 5 NM of the exit"))
+                known = {c for c, _ in now}
+                for c in sugg:                      # e.g. a pilot's request
+                    if c not in known:
+                        now.insert(0, (c, "the pilot asked for this" if a.req else "suggested next step"))
+                # suggested ones first, marked
+                now = [(c, d + "  - next step") for c, d in now if c in sugg] + [(c, d) for c, d in now if c not in sugg]
+            seen, uniq = set(), []
+            for c, d in now:
+                if c not in seen:
+                    seen.add(c)
+                    uniq.append((c, d))
+            if uniq:
+                out.append((f"FOR {cs} NOW", [(f"{cs} {c}", c, d) for c, d in uniq], True))
+        prefix = f"{a.callsign} " if a is not None and not a.live else ""
+        for title, items in COMMAND_GROUPS:
+            out.append((title.upper(), [(prefix + ins if not ins.startswith("F") else "", shown, d)
+                                        for ins, shown, d in items], False))
+        return out
+
+    def _draw_commands(self, surf, area, scroll_attr, popout_button=False):
+        """Draw the command reference into surf; returns [(rect, callback)] for its clickable bits."""
+        btns = []
+        mouse = pygame.mouse.get_pos() if surf is self.screen else getattr(self, "_pop_mouse", (-1, -1))
+        y = area.y - getattr(self, scroll_attr)
+        if popout_button:
+            label = "Close the pop-out" if self.popout is not None else "Pop out  ↗"
+            b = pygame.Rect(area.right - S.width(label, 12, 500) - 20, y, S.width(label, 12, 500) + 20, 28)
+            S.button(surf, b, label, hover=b.collidepoint(mouse))
+            btns.append((b, self.toggle_popout))
+            S.text(surf, "Click one to fill in the command line", (area.x, y + 7), S.FAINT, 11)
+            y += 38
+        for title, items, hot in self.command_sections():
+            S.text(surf, title, (area.x, y), S.ACCENT if hot else S.MUTED, 11, 600)
+            y += 20
+            for ins, shown, desc in items:
+                code = shown if not hot else ins.split(" ", 1)[1]
+                cw = max(64, S.width(code, 12, 600, True) + 18)
+                lines = self._wrap_px(desc, area.w - cw - 14, 12)[:2]
+                rh = max(30, 10 + 16 * len(lines))
+                r = pygame.Rect(area.x, y, area.w, rh)
+                if ins and r.collidepoint(mouse):
+                    S.rrect(surf, r, (22, 33, 46), None, 6)
+                chip = pygame.Rect(area.x + 4, y + 4, cw, 22)
+                S.rrect(surf, chip, (11, 42, 54) if hot else S.CHIP, S.ACCENT if hot else S.CHIP_LINE, 6)
+                S.text(surf, code, chip.center, S.ACCENT, 12, 600, True, "center")
+                for i, ln in enumerate(lines):
+                    S.text(surf, ln, (chip.right + 10, y + 7 + i * 16), S.TEXT2, 12)
+                if ins:
+                    btns.append((r, lambda c=ins: self._fill_cmd(c)))
+                y += rh + 2
+            y += 8
+        content = y + getattr(self, scroll_attr) - area.y
+        if content <= area.h:
+            setattr(self, scroll_attr, 0)
+        else:
+            setattr(self, scroll_attr, max(0, min(getattr(self, scroll_attr), content - area.h + 10)))
+        return btns
+
+    def _fill_cmd(self, c):
+        self.text = c
+
+    # ----------------------------------------------------------------- Commands pop-out window
+    def toggle_popout(self):
+        if self.popout is not None:
+            self.close_popout()
+            return
+        try:
+            self.popout = pygame.Window("TRACON 2026 - Commands", (440, 760), resizable=True)
+            try:
+                self.popout.always_on_top = True
+            except Exception:  # noqa: BLE001 - not every desktop supports it
+                pass
+            if self.tab == "commands":
+                self.tab = "strips"
+        except Exception as e:  # noqa: BLE001
+            self.popout = None
+            self.sim.say(f"Couldn't open a second window here ({str(e)[:60]}) - use the Commands tab", "yellow")
+
+    def close_popout(self):
+        if self.popout is not None:
+            try:
+                self.popout.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+        self.popout = None
+
+    def is_popout_event(self, ev):
+        """True if a mouse/window event belongs to the pop-out window (handled here)."""
+        if self.popout is None:
+            return False
+        win = getattr(ev, "window", None)
+        if ev.type == pygame.WINDOWCLOSE and win is self.popout:
+            self.close_popout()
+            return True
+        if ev.type not in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION, pygame.MOUSEWHEEL):
+            return False
+        mine = (win is self.popout) if win is not None else self.popout.focused
+        if not mine:
+            return False
+        if ev.type == pygame.MOUSEMOTION:
+            self._pop_mouse = ev.pos
+        elif ev.type == pygame.MOUSEWHEEL:
+            self.pop_scroll = max(0, self.pop_scroll - ev.y * 40)
+        elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+            self._pop_mouse = ev.pos
+            for r, cb in self.pop_buttons:
+                if r.collidepoint(ev.pos):
+                    cb()
+                    break
+        return True
+
+    def draw_popout(self):
+        if self.popout is None:
+            return
+        try:
+            surf = self.popout.get_surface()
+        except Exception:  # noqa: BLE001
+            self.popout = None
+            return
+        surf.fill(S.BAR)
+        w, h = surf.get_size()
+        S.logo(surf, (24, 24), 10)
+        S.text(surf, "Commands", (44, 14), S.TEXT, 15, 700)
+        sel = self.sim.selected
+        S.text(surf, f"selected: {sel.callsign}" if sel is not None and not sel.live else "select an aircraft for "
+               "its own list", (44, 34), S.MUTED, 11)
+        pygame.draw.line(surf, S.LINE, (0, 52), (w, 52))
+        area = pygame.Rect(12, 62, w - 24, h - 74)
+        surf.set_clip(area.inflate(4, 0))
+        self.pop_buttons = self._draw_commands(surf, area, "pop_scroll")
+        surf.set_clip(None)
+        try:
+            self.popout.flip()
+        except Exception:  # noqa: BLE001
+            self.popout = None
 
     def _draw_messages(self, area):
         scr, sim = self.screen, self.sim

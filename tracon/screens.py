@@ -20,22 +20,6 @@ PRESETS = [
     ("seattle.json", "SEATTLE", "Sea-Tac, Boeing Field, Paine  (original sector)"),
 ]
 
-SETUP_ROWS = [
-    ("rules", "RULES", ["classic", "relaxed"],
-     "CLASSIC = the 1990 manual's handoffs and scoring.  RELAXED = gentler v1.1 rules"),
-    ("traffic_count", "AIRCRAFT", [6, 8, 10, 12, 15, 18, 22, 26, 30, 36, 45, 60, 80, 99],
-     "how many aircraft in the session (Classic rules)"),
-    ("traffic_minutes", "OVER (MINUTES)", [15, 20, 30, 45, 60, 90, 99], "the time they arrive over"),
-    ("weather", "WEATHER", ["clear", "minimums", "turbulent", "stormy"],
-     "minimums: missed approaches · turbulent: bumps · stormy: moving storm cells"),
-    ("pilots", "PILOTS", ["perfect", "average", "lousy"], "average/lousy pilots miss calls, read back wrong, drift"),
-    ("emergencies", "EMERGENCIES", ["none", "maybe", "nightmare"], "fuel, engine, fire, closed runways"),
-    ("equipment", "EQUIPMENT", ["perfect", "unreliable", "off"], "unreliable: data blocks drop out · off: blobs only"),
-    ("real_weather", "REAL WIND (METAR)", [True, False], "live airport winds choose the runways"),
-    ("wind_dir", "WIND FROM (if not real)", list(range(0, 360, 30)), "degrees"),
-    ("wind_spd", "WIND SPEED", [0, 5, 10, 15, 20, 25, 30], "knots (aloft it's 1.5x)"),
-]
-
 
 def _fonts():
     return S.font(32, 700), S.font(16, 400, mono=True), S.font(13)
@@ -136,57 +120,6 @@ def airport_picker(cfg):
             y += 30
         if msg:
             scr.blit(sm.render(msg[:110], True, WARN), (x, h - 40))
-        pygame.display.flip()
-        clock.tick(30)
-
-
-def setup_screen(cfg):
-    scr = pygame.display.get_surface()
-    clock = pygame.time.Clock()
-    big, f, sm = _fonts()
-    sel = 0
-    fw = cfg.get("fallback_wind") or [300, 10]
-    vals = dict(cfg)
-    if vals.get("traffic_count") is None:                 # automatic: the level's number
-        from .sim import LEVELS
-        vals["traffic_count"] = LEVELS.get(int(cfg.get("level", 2)), LEVELS[2])[2]
-    if vals.get("traffic_minutes") is None:
-        vals["traffic_minutes"] = 30
-    vals["wind_dir"], vals["wind_spd"] = int(fw[0] or 0) // 30 * 30, int(fw[1] or 0) // 5 * 5
-    while True:
-        for ev in pygame.event.get():
-            if ev.type == pygame.QUIT:
-                return
-            if ev.type == pygame.KEYDOWN:
-                if ev.key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_KP_ENTER):
-                    for key, _, _, _ in SETUP_ROWS:
-                        if key not in ("wind_dir", "wind_spd"):
-                            cfg[key] = vals[key]
-                    cfg["fallback_wind"] = [vals["wind_dir"], vals["wind_spd"]]
-                    return
-                if ev.key == pygame.K_UP:
-                    sel = (sel - 1) % len(SETUP_ROWS)
-                elif ev.key == pygame.K_DOWN:
-                    sel = (sel + 1) % len(SETUP_ROWS)
-                elif ev.key in (pygame.K_LEFT, pygame.K_RIGHT):
-                    key, _, opts, _ = SETUP_ROWS[sel]
-                    cur = vals.get(key, opts[0])
-                    i = opts.index(cur) if cur in opts else 0
-                    vals[key] = opts[(i + (1 if ev.key == pygame.K_RIGHT else -1)) % len(opts)]
-        scr.fill(BG)
-        w, h = scr.get_size()
-        _title(scr, big, sm, "SESSION SETUP", "UP/DOWN choose  ·  LEFT/RIGHT change  ·  ENTER or ESC done")
-        x = max(40, w // 2 - 470)
-        y = 150
-        for i, (key, label, opts, note) in enumerate(SETUP_ROWS):
-            v = vals.get(key, opts[0])
-            vs = ("ON" if v else "OFF") if isinstance(v, bool) else str(v).upper()
-            col = HI if i == sel else GREEN
-            if i == sel:
-                S.rrect(scr, pygame.Rect(x - 8, y - 5, 954, 34), ROW_HI, S.ACCENT, 7)
-            scr.blit(f.render(f"{label:<24} < {vs:^10} >", True, col), (x, y))
-            scr.blit(sm.render(note, True, DIM), (x + 470, y + 4))
-            y += 40
         pygame.display.flip()
         clock.tick(30)
 

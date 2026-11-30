@@ -854,6 +854,12 @@ class Sim:
         if self.feed is not None and (self.time - self.live_sync_t > 1.0):
             self.live_sync_t = self.time
             self._sync_live()
+            if not self.feed.last_ok and self.time > 25 and not getattr(self, "_feed_warned", False):
+                self._feed_warned = True
+                fill = self.mode == "live-seed" and self.cfg.get("fill_with_sim", True)
+                self.say(f"Can't reach live traffic ({self.feed.name}: {str(self.feed.status)[:60]}). "
+                         + ("Simulated aircraft will fill in." if fill else "Check your internet / SDR settings."),
+                         YELLOW)
         self._auto_spawn(dt)
         self._weather_events(dt)
 

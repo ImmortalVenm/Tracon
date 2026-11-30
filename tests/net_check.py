@@ -46,6 +46,10 @@ for src in ("live", "airplanes.live", "adsb.lol"):
         time.sleep(0.5)
     n = len(feed.snapshot())
     feed.stop()
+    if src == "airplanes.live" and not feed.last_ok:
+        # backup feed; it has refused GitHub's cloud servers (HTTP 403) - not counted as a failure
+        print(f"NOTE  ADS-B {src}: {feed.status} (backup feed; may refuse cloud servers - check from home)")
+        continue
     report(f"ADS-B {src}", bool(feed.last_ok), f"{feed.name}: {feed.status} ({n} aircraft near Santa Maria)")
 
 print()
