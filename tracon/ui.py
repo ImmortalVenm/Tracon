@@ -112,18 +112,22 @@ class UI:
                        "airspace": self.detail >= 1, "chart": bool(cfg.get("chart_backdrop", False)),
                        "weather": True, "real": bool(cfg.get("show_real_marker", True))}
         self.chart = None                 # optional FAA sectional backdrop (F9)
-        self._chart_cache = (None, None)
+        self._chart_cache = {}
         self.wx_line = ""
         self._radar_scaled = (None, None)
+        stale = False
         try:
-            from .charts import load_backdrop
+            from .charts import load_backdrop, backdrop_stale
             m = load_backdrop(sim.airspace.center)
             if m:
-                self.chart = (pygame.image.load(m["png"]).convert(), float(m["half_nm"]))
+                self.chart = self._load_chart(m)
+                stale = backdrop_stale(m, sim.airspace.radius)
         except Exception:  # noqa: BLE001 - backdrop is optional
             self.chart = None
         pygame.key.start_text_input()
         pygame.key.set_repeat(350, 35)
+        if stale and self.layers["chart"]:
+            self.fetch_chart(rebuild=True)    # older, smaller backdrop: widen it so zoom-out stays covered
 
     # compatibility for code that still reads these
     @property
@@ -190,7 +194,13 @@ class UI:
         if name == "real":
             self.cfg["show_real_marker"] = self.layers["real"]
 
-    def fetch_chart(self):
+    @staticmethod
+    def _load_chart(m):
+        """Chart layers as [(surface, half_nm), ...], widest first."""
+        from .charts import backdrop_layers
+        return [(pygame.image.load(p).convert_alpha(), h) for p, h in backdrop_layers(m)] or None
+
+    def fetch_chart(self, rebuild=False):
         """First time the chart layer is switched on: download the airport's sectional in the background."""
         from . import charts
         sim = self.sim
@@ -204,7 +214,10 @@ class UI:
         if name is None:
             sim.say("No FAA sectional chart covers this airport", "yellow")
             return
-        sim.say(f"Downloading the {name} sectional for the backdrop - it appears when ready", "cyan")
+        if rebuild:
+            sim.say("Updating the chart backdrop so it fills the scope when zoomed out...", "cyan")
+        else:
+            sim.say(f"Downloading the {name} sectional for the backdrop - it appears when ready", "cyan")
         import threading
 
         def job():
@@ -224,8 +237,8 @@ class UI:
             from .charts import load_backdrop
             m = load_backdrop(self.sim.airspace.center)
             if m:
-                self.chart = (pygame.image.load(m["png"]).convert(), float(m["half_nm"]))
-                self._chart_cache = (None, None)
+                self.chart = self._load_chart(m)
+                self._chart_cache = {}
                 self.layers["chart"] = True
                 self.cfg["chart_backdrop"] = True
                 self.sim.say("Chart backdrop ready", "cyan")
@@ -677,27 +690,51 @@ class UI:
 
     # ----------------------------------------------------------------- scope
     def draw_chart(self):
-        img, half = self.chart
+        """Draw the sectional: the wide layer first, then sharper layers on top once zoomed in enough
+        that the wide one would look blurry. Areas the chart doesn't cover stay transparent."""
         r = self.scope_rect()
+        s = self.scale()
         key = (round(self.zoom, 4), round(self.pan[0], 3), round(self.pan[1], 3), r.size)
-        if self._chart_cache[0] != key:
-            x0, y0 = self.to_px(-half, half)
-            x1, y1 = self.to_px(half, -half)
-            sw, sh = img.get_size()
-            fx, fy = sw / max(1, x1 - x0), sh / max(1, y1 - y0)
-            vx0, vy0 = max(r.left, x0), max(r.top, y0)
-            vx1, vy1 = min(r.right, x1), min(r.bottom, y1)
-            if vx1 <= vx0 or vy1 <= vy0:
-                self._chart_cache = (key, None)
-                return
-            src = pygame.Rect(int((vx0 - x0) * fx), int((vy0 - y0) * fy),
-                              max(1, int((vx1 - vx0) * fx)), max(1, int((vy1 - vy0) * fy))).clip(img.get_rect())
-            part = pygame.transform.smoothscale(img.subsurface(src), (vx1 - vx0, vy1 - vy0))
-            part.fill((58, 64, 78), special_flags=pygame.BLEND_MULT)
-            self._chart_cache = (key, (part, (vx0, vy0)))
-        cached = self._chart_cache[1]
-        if cached:
-            self.screen.blit(*cached)
+        prev_density = None
+        for i, (img, half) in enumerate(self.chart):
+            density = img.get_width() / (2 * half)          # image pixels per NM
+            if prev_density is not None and s <= prev_density:
+                break                                       # the wider layer is already sharp enough here
+            prev_density = density
+            if self._chart_cache.get(i, (None,))[0] != key:
+                self._chart_cache[i] = (key, self._chart_piece(img, half, r))
+            piece = self._chart_cache[i][1]
+            if piece:
+                self.screen.blit(*piece)
+
+    def _chart_piece(self, img, half, r):
+        """The part of one chart layer that's on screen, scaled and dimmed, with its exact screen position."""
+        sw, sh = img.get_size()
+        s = self.scale()
+        # Screen position of the image's top-left corner (floats, no rounding yet).
+        ox = r.centerx + (-half - self.pan[0]) * s
+        oy = r.centery - (half - self.pan[1]) * s
+        k = (2 * half * s) / sw                             # screen pixels per image pixel
+        # Visible screen rect -> image pixels, clamped to the image.
+        ix0 = max(0, int((r.left - ox) / k))
+        iy0 = max(0, int((r.top - oy) / k))
+        ix1 = min(sw, int((r.right - ox) / k) + 1)
+        iy1 = min(sh, int((r.bottom - oy) / k) + 1)
+        if ix1 <= ix0 or iy1 <= iy0:
+            return None
+        # Back to screen from the clamped image rect, so the piece lands exactly where it belongs.
+        dx0, dy0 = round(ox + ix0 * k), round(oy + iy0 * k)
+        dx1, dy1 = round(ox + ix1 * k), round(oy + iy1 * k)
+        if dx1 <= dx0 or dy1 <= dy0:
+            return None
+        part = pygame.transform.smoothscale(img.subsurface((ix0, iy0, ix1 - ix0, iy1 - iy0)),
+                                            (dx1 - dx0, dy1 - dy0))
+        part.fill((58, 64, 78), special_flags=pygame.BLEND_RGB_MULT)
+        # The scope is clipped by the caller's clip rect; keep only the on-screen part.
+        vis = pygame.Rect(dx0, dy0, dx1 - dx0, dy1 - dy0).clip(r)
+        if vis.w <= 0 or vis.h <= 0:
+            return None
+        return part.subsurface((vis.x - dx0, vis.y - dy0, vis.w, vis.h)).copy(), vis.topleft
 
     def draw_map(self):
         sp, scr, sim = self.sim.airspace, self.screen, self.sim

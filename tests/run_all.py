@@ -5,6 +5,7 @@
 3. every screen draws (hidden display)
 4. a sector can be built around any US airport
 5. v1.4: chart picker, METAR decoding, live aircraft following their real path, menus, Commands panel
+6. v1.5: the chart backdrop fills the scope at full zoom-out and stays lined up at every zoom
 Exits non-zero if anything fails.
 """
 import os
@@ -315,12 +316,67 @@ def test_v14():
         check("menus / Commands panel", False, "crashed")
 
 
+def test_v15_chart():
+    print("6. v1.5 chart backdrop")
+    import json
+    import pygame
+    from tracon import charts
+    from tracon.ui import UI, ZOOM_MIN
+    try:
+        charts.CACHE = tempfile.mkdtemp()
+        cfg = cfg_for(airspace="central_coast", chart_backdrop=True)
+        sim, _ = build(cfg)
+        rad = sim.airspace.radius
+        mark = (12.0, -7.0)                       # a spot away from airports and range rings
+        layers = []
+        for n, (mult, px) in enumerate(charts.LAYERS):
+            half = rad * mult
+            img = pygame.Surface((px // 4, px // 4), pygame.SRCALPHA, 32)
+            img.fill((40, 200, 40, 255))
+            k = img.get_width() / (2 * half)       # image px per NM
+            size = max(3, int(k))                  # a 1 NM red square
+            img.fill((255, 0, 0, 255), (int((mark[0] + half) * k) - size // 2, int((half - mark[1]) * k) - size // 2, size, size))
+            path = os.path.join(charts.CACHE, f"t_L{n}.png")
+            pygame.image.save(img, path)
+            layers.append({"png": path, "half_nm": half})
+        name = charts.backdrop_name(sim.airspace.center)
+        with open(os.path.join(charts.CACHE, name + ".json"), "w") as f:
+            json.dump({"format": charts.FORMAT, "png": layers[0]["png"], "half_nm": layers[0]["half_nm"],
+                       "layers": layers, "center": list(sim.airspace.center)}, f)
+        m = charts.load_backdrop(sim.airspace.center)
+        check("new backdrop is not stale", m is not None and not charts.backdrop_stale(m, rad), "")
+        old = dict(m, format=1, layers=None)
+        check("v1.4 backdrop is rebuilt", charts.backdrop_stale(old, rad), "")
+        for size in ((1600, 960), (2560, 1080)):
+            pygame.display.set_mode(size)
+            ui = UI(sim, cfg, None)
+            for k in ui.layers:
+                ui.layers[k] = k == "chart"
+            ui.zoom, ui.pan = ZOOM_MIN, [0.0, 0.0]
+            ui.draw()
+            r = ui.scope_rect()
+            corners = [ui.screen.get_at(p) for p in ((r.left + 3, r.top + 3), (r.right - 4, r.top + 3),
+                                                       (r.left + 3, r.bottom - 4), (r.right - 4, r.bottom - 4))]
+            check(f"chart fills scope corners at full zoom-out {size[0]}x{size[1]}",
+                  all(c.g > c.r and c.g > c.b and c.g > 20 for c in corners), str([tuple(c)[:3] for c in corners]))
+        for z in (ZOOM_MIN, 1.6, 4.0):
+            ui.zoom = z
+            ui.draw()
+            x, y = ui.to_px(*mark)
+            c = ui.screen.get_at((x, y))
+            check(f"chart lined up at zoom {z}", c.r > c.g and c.r > 20, f"{tuple(c)[:3]} at {x},{y}")
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        check("chart backdrop", False, "crashed")
+
+
 if __name__ == "__main__":
     test_sectors()
     test_lessons()
     test_screens()
     test_sector_builder()
     test_v14()
+    test_v15_chart()
     print()
     if FAILS:
         print(f"{len(FAILS)} FAILED: {', '.join(FAILS)}")
