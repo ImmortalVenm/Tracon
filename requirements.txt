@@ -3,3 +3,6 @@ pygame-ce>=2.4
 # pyttsx3>=2.90
 # optional: FAA sectional chart backdrop (the menu's C key installs it for you)
 # rasterio>=1.3
+# optional: voice commands - hold V and speak (Ubuntu also needs: sudo apt install libportaudio2)
+# vosk>=0.3.45
+# sounddevice>=0.4

@@ -6,6 +6,7 @@
 4. a sector can be built around any US airport
 5. v1.4: chart picker, METAR decoding, live aircraft following their real path, menus, Commands panel
 6. v1.5: the chart backdrop fills the scope at full zoom-out and stays lined up at every zoom
+7. v1.5: voice commands - spoken ATC phrases become commands; hold V to talk, tap V to type V
 Exits non-zero if anything fails.
 """
 import os
@@ -370,6 +371,121 @@ def test_v15_chart():
         check("chart backdrop", False, "crashed")
 
 
+def test_v15_voice():
+    print("7. v1.5 voice commands")
+    import time as _t
+    import pygame
+    from tracon import voice, commands
+    from tracon.ui import UI
+    try:
+        cfg = cfg_for(airspace="central_coast", voice_commands=True, voice_send="send")
+        sim, _ = build(cfg)
+        for _ in range(3000):
+            sim.update(1.0)
+            live = [a for a in sim.aircraft if a.state != "DONE" and not a.live]
+            if len(live) >= 2 and any(x.state == "INCOMING" for x in live):
+                break
+        a = next(x for x in live if x.state == "INCOMING")      # an airborne handoff
+        cs = a.callsign
+        say = " ".join(voice.callsign_phrases(cs)[0])
+        sim.selected = a
+        for spoken, want in ((f"{say} turn left heading two seven zero", f"{cs} L270"),
+                             (f"{say}, turn right heading zero niner zero", f"{cs} R090"),
+                             ("descend and maintain four thousand", "D40"),
+                             ("climb and maintain eleven thousand five hundred", "C115"),
+                             ("reduce speed to one eight zero", "S180"),
+                             ("maintain two one zero knots", "S210"),
+                             ("proceed direct golf victor oscar", "DCT GVO"),
+                             ("cleared i l s runway three zero approach", "ILS 30"),
+                             ("radar contact", "ACC"), ("contact tower", "HO"), ("go around", "GA"),
+                             (f"{say} turn left heading two four zero descend and maintain five thousand",
+                              f"{cs} L240 D50")):
+            got, _ = voice.translate(sim, spoken)
+            check(f"voice: {spoken[:48]}", got == want, got)
+        bad = []
+        for x in live:
+            for ph in voice.callsign_phrases(x.callsign):
+                got, _ = voice.translate(sim, " ".join(ph) + " expedite")
+                if got != x.callsign + " X":
+                    bad.append((ph, got))
+        check("every way of saying each callsign finds it", not bad, str(bad[:2]))
+        vocab = voice.vocabulary(sim)
+        check("recogniser word list", "heading" in vocab and all(w == w.lower() for w in vocab), f"{len(vocab)} words")
+
+        class FakeListener:                      # stands in for the microphone + Vosk
+            model, status, message, level = object(), "ready", "", 0.4
+
+            def __init__(self, text):
+                self.text, self._r, self.started, self.cancelled = text, None, 0, 0
+
+            def prepare(self):
+                pass
+
+            def start(self):
+                self.started += 1
+                self.status = "recording"
+                return True
+
+            def cancel(self):
+                self.cancelled += 1
+                self.status = "ready"
+
+            def stop(self, vocab):
+                self._r, self.status = self.text, "ready"
+
+            def result(self):
+                r, self._r = self._r, None
+                return r
+        pygame.display.set_mode((1600, 960))
+        ui = UI(sim, cfg, None)
+        ui.listener = FakeListener(f"{say} turn right heading one two zero")
+        ui.text = ""
+        # quick tap types V
+        ui.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_v, mod=0))
+        ui.handle(pygame.event.Event(pygame.TEXTINPUT, text="v"))
+        ui.handle(pygame.event.Event(pygame.KEYUP, key=pygame.K_v, mod=0))
+        check("tap V types V", ui.text == "V" and ui.listener.cancelled == 1, repr(ui.text))
+        ui.text = ""
+        sim.command(f"{cs} ACC")                  # take the handoff first, as a player would
+        # hold V, speak, release
+        ui.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_v, mod=0))
+        ui.handle(pygame.event.Event(pygame.TEXTINPUT, text="v"))
+        ui.draw()
+        rec = ui.voice_line()
+        ui._ptt_t0 -= 1.0
+        ui.handle(pygame.event.Event(pygame.KEYUP, key=pygame.K_v, mod=0))
+        ui.draw()
+        check("hold V shows Listening", rec is not None and rec[0] == "rec", str(rec))
+        check("spoken command is sent", ui.text == "" and a.tgt_hdg == 120 and ui.history[-1] == f"{cs} R120",
+              f"hdg {a.tgt_hdg}, history {ui.history[-1:]}")
+        check("voice note shows what was heard", ui.voice_line() and ui.voice_line()[0] == "ok", str(ui.voice_line()))
+        # wait-for-Enter mode puts it in the box instead
+        cfg["voice_send"] = "enter"
+        ui.listener.text = "descend and maintain three thousand"
+        ui.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_v, mod=0))
+        ui._ptt_t0 -= 1.0
+        ui.handle(pygame.event.Event(pygame.KEYUP, key=pygame.K_v, mod=0))
+        ui.draw()
+        check("wait-for-Enter leaves it in the box", ui.text == "D30", repr(ui.text))
+        # nonsense is not sent
+        cfg["voice_send"] = "send"
+        ui.text = ""
+        ui.listener.text = "good morning everybody"
+        ui.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_v, mod=0))
+        ui._ptt_t0 -= 1.0
+        ui.handle(pygame.event.Event(pygame.KEYUP, key=pygame.K_v, mod=0))
+        ui.draw()
+        check("no command heard -> nothing sent", ui.text == "" and ui.voice_line()[0] == "warn", str(ui.voice_line()))
+        # Esc while holding V drops the recording
+        ui.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_v, mod=0))
+        ui.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+        check("Esc cancels a recording", ui._ptt_t0 is None, "")
+        del commands, _t
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        check("voice commands", False, "crashed")
+
+
 if __name__ == "__main__":
     test_sectors()
     test_lessons()
@@ -377,6 +493,7 @@ if __name__ == "__main__":
     test_sector_builder()
     test_v14()
     test_v15_chart()
+    test_v15_voice()
     print()
     if FAILS:
         print(f"{len(FAILS)} FAILED: {', '.join(FAILS)}")

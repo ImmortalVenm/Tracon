@@ -192,6 +192,25 @@ Type a command and press ENTER. You can leave out the callsign if an aircraft is
 
 You can put several commands on one line: `AAL123 ACC H250 D60 S210`
 
+### Voice commands (new in v1.5)
+Hold **V**, say the instruction the way a controller would, then let go. A quick tap of V still types the letter V.
+
+| Say | Becomes |
+|---|---|
+| "American four one two, turn left heading two seven zero" | `AAL412 L270` |
+| "descend and maintain four thousand" | `D40` (the selected aircraft) |
+| "climb and maintain one one thousand" / "eleven thousand five hundred" | `C110` / `C115` |
+| "reduce speed to one eight zero" · "maintain two one zero knots" | `S180` · `S210` |
+| "proceed direct golf victor oscar" · "hold at golf victor oscar" | `DCT GVO` · `HOLD GVO` |
+| "cleared I-L-S runway three zero approach" · "cleared visual approach runway two five" | `ILS 30` · `VIS 25` |
+| "radar contact" · "contact tower" · "go around" · "expedite" · "resume own navigation" | `ACC` · `HO` · `GA` · `X` · `RTE` |
+
+- **Callsigns:** say the airline name (American, United, Southwest, SkyWest, Alaska, Reach and others), or spell the letters (alpha, bravo...). Then say the number digit by digit or grouped ("thirteen thirty three"). General aviation: "November six one zero juliet sierra".
+- **Fixes:** spell them with the phonetic alphabet, or "gate three" for the exit gates.
+- The command bar shows what it heard and the command it made ("Reads as"). **Settings → Sound & voice → After you speak** chooses between sending right away and waiting for ENTER.
+- The speech recogniser is **Vosk** with its small English model. It runs offline on your PC and only listens for ATC words and the callsigns on your scope, which keeps it quick and accurate. The 40 MB model downloads the first time you hold V (or from **Settings → Sound & voice**).
+- **Ubuntu:** the microphone needs PortAudio: `sudo apt install libportaudio2` (the .deb recommends it). **From source:** `pip install vosk sounddevice`.
+
 **Mouse:** drag a data block to move it (handy in heavy traffic) · left-click selects · right-click accepts a handoff · `CTRL`+click vectors toward that point · `SHIFT`+click a fix sends the aircraft direct to it · wheel zooms · right-drag pans.
 
 **Keys:** `TAB` next aircraft · `F1` help · `F3` live traffic · `F4` map detail (airways, airspace, fixes) · `F9` chart backdrop · `F10` put all data blocks back to automatic · `F5` pause · `F6`/`F7` time ×1-×8 · `F8` sound · `F11` fullscreen.
@@ -284,3 +303,4 @@ The script makes its own build environment (`.venv-build`), runs the self-test, 
 - The Windows installer is unsigned, so SmartScreen warns the first time it runs.
 - Live-seed only knows where each real aircraft is and how it is moving, not its filed flight plan. It guesses arrival, departure or overflight from altitude, climb or descent, and track.
 - The free feeds have no uptime guarantee and limit how often you can ask for data.
+- Voice commands understand standard phraseology, not free conversation. Fix names spoken as words (like "PASOS") only work if they're in the recogniser's English vocabulary; spelling them always works. Accuracy depends on your microphone and accent.

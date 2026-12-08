@@ -34,7 +34,7 @@ Section: games
 Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${SIZE}
-Recommends: espeak-ng
+Recommends: espeak-ng, libportaudio2
 Suggests: dump1090-mutability
 Maintainer: TRACON 2026 <noreply@github.com>
 Homepage: https://github.com/ImmortalVenm/Tracon

@@ -42,6 +42,7 @@ EMERGENCIES = [("none", "None", ""), ("maybe", "Sometimes", "Fuel, engine or fir
 EQUIPMENT = [("perfect", "Perfect", ""), ("unreliable", "Unreliable", "Data blocks drop out now and then."),
              ("off", "Off", "Targets only - no data blocks. Hard!")]
 ONOFF = [(True, "On", ""), (False, "Off", "")]
+VOICE_SEND = [("send", "Send right away", "like a real radio"), ("enter", "Wait for Enter", "check it first")]
 COUNT = [(None, "Automatic (from difficulty)", "")] + [(n, str(n), "") for n in (6, 8, 10, 12, 15, 18, 22, 26, 30, 36, 45, 60)]
 MINUTES = [(n, f"{n} minutes", "") for n in (15, 20, 30, 45, 60, 90)]
 SHIFT = [(0, "Endless", "")] + [(n, f"{n} minutes", "") for n in (15, 30, 45, 60, 90)]

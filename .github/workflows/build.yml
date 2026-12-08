@@ -24,6 +24,24 @@ jobs:
         continue-on-error: true
         run: python tests/net_check.py
 
+  voice:
+    # Real speech check: espeak-ng speaks ATC phrases, Vosk recognises them, the translator makes commands.
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: sudo apt-get update && sudo apt-get install -y espeak-ng
+      - run: pip install -r requirements.txt vosk numpy
+      - name: Voice model (vosk-model-small-en-us-0.15)
+        run: |
+          curl -sSLf -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          mkdir -p ~/.tracon2026/voice && unzip -q model.zip -d ~/.tracon2026/voice
+          ls ~/.tracon2026/voice
+      - name: Speech -> command
+        run: python tests/voice_e2e.py
+
   windows:
     needs: test
     runs-on: windows-latest
@@ -32,7 +50,7 @@ jobs:
       - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
       - name: Install pygame-ce, PyInstaller and the optional extras (chart backdrop, voice)
-        run: pip install -r requirements.txt pyinstaller rasterio pyttsx3
+        run: pip install -r requirements.txt pyinstaller rasterio pyttsx3 vosk sounddevice
       - name: Version
         id: v
         shell: bash
@@ -46,6 +64,12 @@ jobs:
         run: |
           $p = Start-Process dist\TRACON2026\TRACON2026.exe -ArgumentList "--test","120" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Write-Error "packaged self-test failed ($($p.ExitCode))"; exit 1 }
+      - name: Packaged add-on check (chart, voice, microphone)
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\TRACON2026\TRACON2026.exe -ArgumentList "--check-addons" -Wait -PassThru
+          Get-Content "$HOME\.tracon2026\addons.txt"
+          if ($p.ExitCode -ne 0) { Write-Error "voice add-ons missing from the package"; exit 1 }
       - name: Make the installer (Inno Setup)
         shell: pwsh
         run: |
@@ -71,15 +95,17 @@ jobs:
       - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
       - name: Tools
-        run: sudo apt-get update && sudo apt-get install -y desktop-file-utils
+        run: sudo apt-get update && sudo apt-get install -y desktop-file-utils libportaudio2
       - name: Check the app-menu entry
         run: desktop-file-validate packaging/linux/tracon2026.desktop
       - name: Install pygame-ce, PyInstaller and the optional extras (chart backdrop, voice)
-        run: pip install -r requirements.txt pyinstaller rasterio pyttsx3
+        run: pip install -r requirements.txt pyinstaller rasterio pyttsx3 vosk sounddevice
       - name: Package with PyInstaller
         run: python -m PyInstaller packaging/tracon.spec --noconfirm --clean
       - name: Packaged self-test
         run: dist/TRACON2026/TRACON2026 --test 120
+      - name: Packaged add-on check (chart, voice, microphone)
+        run: dist/TRACON2026/TRACON2026 --check-addons
       - name: Build the .deb
         run: bash packaging/linux/build_deb.sh
       - name: Install the .deb and run it
@@ -87,6 +113,7 @@ jobs:
           sudo apt-get install -y ./dist/deb/*.deb
           test -f /usr/share/applications/tracon2026.desktop
           tracon2026 --test 60
+          tracon2026 --check-addons
           sudo apt-get remove -y tracon2026
       - uses: actions/upload-artifact@v6
         with:

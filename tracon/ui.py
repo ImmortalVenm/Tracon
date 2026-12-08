@@ -42,6 +42,13 @@ COMMAND_GROUPS = [
                            ("CVIA", "CVIA", "climb via the departure")]),
     ("Tags", [("DB", "DB1-DB9", "move the data block (keypad layout), DB5 = automatic"),
               ("F10", "F10", "put every data block back to automatic")]),
+    ("Voice (hold V, speak, release)", [
+        ("L", "L270", 'say "American four one two, turn left heading two seven zero"'),
+        ("D", "D40", 'say "descend and maintain four thousand"'),
+        ("S", "S180", 'say "reduce speed to one eight zero"'),
+        ("DCT ", "DCT GVO", 'say "proceed direct golf victor oscar"'),
+        ("ILS ", "ILS 30", 'say "cleared I-L-S runway three zero approach"'),
+        ("ACC", "ACC", 'say "radar contact"; "contact tower" hands off')]),
 ]
 
 HELP = """COMMANDS  (type, then ENTER - callsign optional if an aircraft is selected)
@@ -61,7 +68,7 @@ MOUSE   click target/strip = select   right-click target = accept   buttons on t
         drag a data block = move it (busy traffic)   F10 = put all blocks back to auto
         CTRL+click map = vector selected aircraft toward that point
         SHIFT+click fix = direct to that fix     wheel = zoom    right-drag = pan
-KEYS    TAB next aircraft   UP/DOWN command history   ESC clear
+KEYS    TAB next aircraft   UP/DOWN command history   ESC clear   hold V talk (voice commands)
         F1 help  F3 live traffic  F4 map detail  F9 chart  F5 pause  F6/F7 slower/faster
         F8 sound  HOME reset view  F11 fullscreen  F12 menu
 
@@ -126,6 +133,14 @@ class UI:
             self.chart = None
         pygame.key.start_text_input()
         pygame.key.set_repeat(350, 35)
+        # Voice commands (hold V). The model loads in the background if it's already downloaded.
+        self.listener, self._ptt_t0, self.voice_note = None, None, None
+        if cfg.get("voice_commands", True):
+            from . import voice
+            if voice.available():
+                self.listener = voice.Listener()
+                if voice.model_ready():
+                    self.listener.prepare()
         if stale and self.layers["chart"]:
             self.fetch_chart(rebuild=True)    # older, smaller backdrop: widen it so zoom-out stays covered
 
@@ -263,8 +278,20 @@ class UI:
         if self.is_popout_event(ev):
             return
         if ev.type == pygame.TEXTINPUT:
+            if self._ptt_t0 is not None and ev.text in ("v", "V"):
+                return                       # V is held for push-to-talk; a quick tap is typed on release
             if ev.text.isprintable():
                 self.text += ev.text.upper()
+        elif ev.type == pygame.KEYUP and ev.key == pygame.K_v and self._ptt_t0 is not None:
+            self.ptt_release()
+        elif self._ptt_t0 is not None and (ev.type == pygame.WINDOWFOCUSLOST or
+                                           (ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE)):
+            self._ptt_t0 = None               # focus lost (no key-up will come) or Esc: drop the recording
+            self.listener.cancel()
+        elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_v and self.listener is not None \
+                and not (ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT)):
+            if self._ptt_t0 is None:
+                self.ptt_press()
         elif ev.type == pygame.KEYDOWN:
             k = ev.key
             if k in (pygame.K_RETURN, pygame.K_KP_ENTER):
@@ -513,6 +540,7 @@ class UI:
         scr.fill(S.BG)
         self.buttons = []
         self._poll_chart()
+        self.poll_voice()
         r = self.scope_rect()
         scr.blit(S.radial_bg(r.size), r.topleft)
         scr.set_clip(r)
@@ -689,6 +717,81 @@ class UI:
         self.zoom = max(ZOOM_MIN, min(ZOOM_MAX, self.zoom * f))
 
     # ----------------------------------------------------------------- scope
+    # ----------------------------------------------------------------- voice
+    def ptt_press(self):
+        """V went down: start recording straight away so the first word isn't lost."""
+        self._ptt_t0 = time.time()
+        L = self.listener
+        if L.model is None:
+            L.prepare()                       # downloads/loads in the background; this press can't be used
+        else:
+            L.start()
+
+    def ptt_release(self):
+        from . import voice
+        held = time.time() - self._ptt_t0
+        self._ptt_t0 = None
+        L = self.listener
+        if held < voice.TAP_SECS:             # just a tap: type the letter V as before
+            L.cancel()
+            self.text += "V"
+            return
+        if L.model is None:
+            L.cancel()
+            self.voice_note = (time.time(), "warn", L.message or "Voice model is loading...", "")
+            return
+        L.stop(voice.vocabulary(self.sim))
+
+    def poll_voice(self):
+        L = self.listener
+        if L is None:
+            return
+        if self._ptt_t0 is not None and time.time() - self._ptt_t0 > 20:
+            self.ptt_release()                # a stuck key: stop after 20 seconds
+        heard = L.result()
+        if heard is None:
+            return
+        from . import commands, voice
+        sim = self.sim
+        if not heard.strip():
+            self.voice_note = (time.time(), "warn", "Didn't catch that - hold V a little longer and try again", "")
+            return
+        cmd, unknown = voice.translate(sim, heard)
+        if not cmd:
+            self.voice_note = (time.time(), "warn", f'Heard "{heard}" - no command in it', "")
+            return
+        try:
+            commands.parse(sim, cmd, sim.selected)
+        except commands.CommandError as e:
+            self.text = cmd                   # leave it in the box to fix by hand
+            self.voice_note = (time.time(), "warn", f'Heard "{heard}" - {e}', cmd)
+            return
+        self.voice_note = (time.time(), "ok", f'Heard "{heard}"', cmd)
+        if self.cfg.get("voice_send", "send") == "enter":
+            self.text = cmd
+        else:
+            sim.command(cmd)
+            self.history.append(cmd)
+            self.hist_i = len(self.history)
+            self.text = ""
+
+    def voice_line(self):
+        """What the command bar's second row should say about voice, or None."""
+        L = self.listener
+        if L is None:
+            return None
+        if self._ptt_t0 is not None and L.status == "recording":
+            return ("rec", "Listening... release V to send", "")
+        if L.status == "thinking":
+            return ("busy", "Working out what you said...", "")
+        if L.status in ("downloading", "loading") and self._ptt_t0 is not None:
+            return ("busy", L.message or "Getting voice ready...", "")
+        if L.status == "error" and self._ptt_t0 is not None:
+            return ("warn", L.message, "")
+        if self.voice_note and time.time() - self.voice_note[0] < 6:
+            return self.voice_note[1:]
+        return None
+
     def draw_chart(self):
         """Draw the sectional: the wide layer first, then sharper layers on top once zoomed in enough
         that the wide one would look blurry. Areas the chart doesn't cover stay transparent."""
@@ -1733,19 +1836,36 @@ class UI:
         shown = self.text if self.text else ""
         xx = field.x + 30
         if not shown and sel is not None and not sel.live:
-            S.text(scr, f"{sel.callsign} selected - type a command, e.g. H270 D50 S210", (xx, field.centery),
+            how = "type a command (or hold V and say it)" if self.listener else "type a command"
+            S.text(scr, f"{sel.callsign} selected - {how}, e.g. H270 D50 S210", (xx, field.centery),
                    S.FAINT, 14, mono=True, anchor="midleft")
         else:
             rr = S.text(scr, S.fit(shown, field.w - 160, 14, mono=True) + cursor, (xx, field.centery), S.TEXT, 14,
                         mono=True, anchor="midleft")
             if not shown:
-                S.text(scr, "TAB selects the next aircraft · F1 commands", (rr.right + 8, field.centery), S.FAINT, 13,
-                       anchor="midleft")
+                hint = "TAB selects the next aircraft · F1 commands" + (" · hold V to talk" if self.listener else "")
+                S.text(scr, hint, (rr.right + 8, field.centery), S.FAINT, 13, anchor="midleft")
         S.text(scr, "Enter to send", (field.right - 12, field.centery), S.MUTED, 11, anchor="midright")
         y2 = field.bottom + 8
         x = 16
         pv = self.preview()
-        if pv and pv[0] == "err":
+        vl = self.voice_line()
+        if vl:
+            kind, msg, cmd = vl
+            if kind == "rec":
+                pulse = 0.5 + 0.5 * abs(((time.time() * 2) % 2) - 1)
+                pygame.draw.circle(scr, (int(200 + 55 * pulse), 60, 60), (x + 6, y2 + 10), 6)
+                x += 18
+                lv = pygame.Rect(x, y2 + 6, 90, 8)
+                pygame.draw.rect(scr, S.FIELD_LINE, lv, border_radius=4)
+                pygame.draw.rect(scr, S.ACCENT, (lv.x, lv.y, int(lv.w * self.listener.level), lv.h), border_radius=4)
+                x = lv.right + 10
+            col = {"rec": S.TEXT, "busy": S.TEXT2, "ok": S.TEXT2, "warn": S.ALARM_TXT}[kind]
+            x = S.text(scr, S.fit(msg, field.w - 300, 12), (x, y2 + 2), col, 12).right + 10
+            if cmd:
+                x = S.text(scr, "Reads as:", (x, y2 + 2), S.TEXT2, 12).right + 8
+                S.chip(scr, (x, y2), cmd, col=S.ACCENT, h=20, size=11, mono=True)
+        elif pv and pv[0] == "err":
             S.text(scr, "?? " + pv[1], (x, y2 + 2), S.ALARM_TXT, 12)
         else:
             if pv:

@@ -30,7 +30,7 @@ DEFAULTS = {
     "sdr_host": "127.0.0.1", "sbs_port": 30003, "http_port": 8080, "poll_s": 5,
     "fr24_token": "", "airspace": "airspaces/central_coast.json",
     "live_overlay": True, "fill_with_sim": True, "real_weather": True,
-    "fallback_wind": [290, 10], "sound": True, "voice": False, "window": [1600, 960],
+    "fallback_wind": [290, 10], "sound": True, "voice": False, "voice_commands": True, "voice_send": "send", "window": [1600, 960],
     "map_detail": 1, "chart_backdrop": False, "chart_override": "", "show_howto": True,
     "rules": "classic", "weather": "clear", "pilots": "perfect", "emergencies": "none", "equipment": "perfect",
     "traffic": "live", "weather_mode": "real", "sdr_link": "sbs", "show_real_marker": True, "radar_overlay": True,
@@ -198,11 +198,47 @@ def chart_update(cfg, name=None, chart_file=None, progress=print):
     return png
 
 
+def voice_model(cfg, progress=print):
+    """Download the offline speech model used by voice commands (about 40 MB, once)."""
+    from tracon import voice
+    if not voice.available():
+        raise RuntimeError("The voice add-on (vosk, sounddevice) isn't installed. "
+                           "On Ubuntu also install libportaudio2.")
+    return voice.download_model(progress)
+
+
+def check_addons():
+    """Packaged-build check: do the optional native libraries load? Writes addons.txt next to the config too
+    (the Windows build has no console)."""
+    lines, ok = [], True
+    for name, mod in (("chart backdrop", "rasterio"), ("voice recognition", "vosk"), ("microphone", "sounddevice")):
+        try:
+            m = __import__(mod)
+            extra = ""
+            if mod == "sounddevice":
+                extra = " - " + m.get_portaudio_version()[1]
+            lines.append(f"OK    {name} ({mod} {getattr(m, '__version__', '')}){extra}")
+        except Exception as e:  # noqa: BLE001
+            lines.append(f"MISSING {name} ({mod}): {str(e)[:120]}")
+            if mod in ("vosk", "sounddevice"):
+                ok = False
+    text = "\n".join(lines)
+    print(text)
+    try:
+        os.makedirs(paths.USER_DIR, exist_ok=True)
+        with open(os.path.join(paths.USER_DIR, "addons.txt"), "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+    except OSError:
+        pass
+    return 0 if ok else 1
+
+
 # ---------------------------------------------------------------------- menu
 def menu(cfg):
     """Start screen. Returns 'play', ('lesson', n), 'demo', or None to quit."""
     from tracon import menus
-    return menus.start_screen(cfg, {"save": save_config, "faa_update": faa_update, "chart_update": chart_update})
+    return menus.start_screen(cfg, {"save": save_config, "faa_update": faa_update, "chart_update": chart_update,
+                                    "voice_model": voice_model})
 
 
 # ---------------------------------------------------------------------- main
@@ -330,6 +366,8 @@ def main():
     ap.add_argument("--airspace", help="path to an airspace JSON")
     ap.add_argument("--no-menu", action="store_true")
     ap.add_argument("--test", type=float, metavar="SECONDS", help="headless smoke test")
+    ap.add_argument("--check-addons", action="store_true",
+                    help="check the optional add-ons load (chart, voice); exit code 1 if voice can't")
     ap.add_argument("--faa-update", action="store_true", help="download FAA CIFP and build real airspace data")
     ap.add_argument("--cifp", help="use this CIFP_YYMMDD.zip / FAACIFP18 instead of downloading")
     ap.add_argument("--center", nargs=2, type=float, metavar=("LAT", "LON"))
@@ -340,6 +378,8 @@ def main():
     ap.add_argument("--chart-file", help="use a sectional GEO-TIFF zip/tif you downloaded yourself")
     ap.add_argument("--airport", metavar="CODE", help="build a sector around any US airport (e.g. KSBP) and use it")
     a = ap.parse_args()
+    if a.check_addons:
+        sys.exit(check_addons())
     cfg = load_config()
     if a.mode or a.source:
         cfg["_cli_engine"] = True               # --mode/--source given: use them as they are
