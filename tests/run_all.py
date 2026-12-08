@@ -402,6 +402,16 @@ def test_v15_voice():
                               f"{cs} L240 D50")):
             got, _ = voice.translate(sim, spoken)
             check(f"voice: {spoken[:48]}", got == want, got)
+        # real mishearings from the speech test (espeak-ng voice -> Vosk)
+        cs_say = voice.callsign_phrases(cs)[0]
+        name = [w for w in cs_say if w not in voice.NUMBER_WORDS]
+        same_airline = [x for x in live if voice.callsign_phrases(x.callsign)[0][:len(name)] == name]
+        if len(same_airline) == 1:
+            got, _ = voice.translate(sim, " ".join(name) + " six zero sixteen right heading one two zero")
+            check("airline name alone is enough when it's the only one", got == f"{cs} R120", got)
+        got, _ = voice.translate(sim, "cleared niner left runway three zero approach")
+        check("misheard approach type still clears runway 30", got == "APP 30", got)
+        check("rare number words left out", "sixteen" not in voice.base_vocabulary(), "")
         bad = []
         for x in live:
             for ph in voice.callsign_phrases(x.callsign):

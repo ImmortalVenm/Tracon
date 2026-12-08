@@ -59,8 +59,13 @@ contact tower departure center handoff hand off radar resume own navigation acce
 please thanks good day the""".split()
 
 
+# FAA phraseology says altitudes and headings digit by digit ("one six thousand"), so 13-19 are only
+# needed for grouped flight numbers. Leaving them out stops "six turn" being heard as "sixteen".
+RARE = {"thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"}
+
+
 def base_vocabulary():
-    return sorted(set(COMMAND_VOCAB) | NUMBER_WORDS | set(PHONETIC) | {"x", "ray"})
+    return sorted((set(COMMAND_VOCAB) | NUMBER_WORDS | set(PHONETIC) | {"x", "ray"}) - RARE)
 
 
 def callsign_phrases(callsign):
@@ -191,6 +196,23 @@ def match_callsign(sim, words):
                 best, used = a.callsign, len(p)
     if best:
         return best, used
+    # Airline name heard but the number garbled: fine if only one aircraft has that name.
+    owners = {}
+    for a in sim.aircraft:
+        if a.state == "DONE" or a.live:
+            continue
+        for p in callsign_phrases(a.callsign):
+            for k in range(1, len(p)):
+                if p[k] in NUMBER_WORDS:          # p[:k] is the name part
+                    if words[:k] == p[:k]:
+                        owners.setdefault(k, set()).add(a.callsign)
+                    break
+    for k in sorted(owners, reverse=True):
+        if len(owners[k]) == 1:
+            j = k
+            while j < len(words) and (words[j] in NUMBER_WORDS or words[j] in PHONETIC):
+                j += 1
+            return next(iter(owners[k])), j
     # Flight number on its own ("four one two")
     n, j, scaled = read_number(words, 0)
     if n is not None and not scaled:
@@ -311,6 +333,10 @@ def translate(sim, text):
                 if words[j] in APPROACH_WORDS:
                     kind = APPROACH_WORDS[words[j]]
                 j += 1
+            # Misheard words between "cleared" and "runway" (e.g. "I L S" heard as "niner left"):
+            # skip to the runway number, and leave the approach type to the default.
+            if "runway" in words[j:j + 5] and (j >= len(words) or words[j] != "runway"):
+                j = words.index("runway", j) + 1
             n, k, _ = read_number(words, j)
             if n is not None:
                 rwy = str(n)
