@@ -4,6 +4,23 @@ An approach-control radar game in the spirit of **TRACON (Wesson International, 
 
 Work the **Central Coast TRACON** (Santa Maria, San Luis Obispo, Santa Barbara, Lompoc, Vandenberg, Paso Robles), one of the original game's six sectors (Los Angeles, San Francisco, Chicago, Miami, Boston, Seattle), or **any US airport you type in**. Accept handoffs, line arrivals up for the tower, release and climb departures out through the exit fixes, and keep everyone 3 NM / 1,000 ft apart.
 
+## Download
+
+**Just want to play? Get the installer. No Python needed.**
+
+| Your computer | Get this file from the latest release |
+|---|---|
+| Windows 10/11 (64-bit) | [**Download page →**](https://github.com/ImmortalVenm/Tracon/releases/latest) · `TRACON2026-Setup-<version>.exe` |
+| Ubuntu 22.04 or newer (64-bit PC) | [**Download page →**](https://github.com/ImmortalVenm/Tracon/releases/latest) · `tracon2026_<version>-1_amd64.deb` |
+
+On the release page, the files are listed under **Assets** at the bottom.
+
+> **Heads-up:** the green **Code → Download ZIP** button gives you the *source code*, not the ready-to-run game. Use the ZIP only if you want to run it with Python (`run_windows.bat`, section 1) or build the installer yourself (`build_windows_installer.bat`, section 9).
+
+Windows may say **"Windows protected your PC"** because the installer isn't code-signed. Click **More info**, then **Run anyway**.
+
+---
+
 **New in v1.4: friendlier start, Settings, live aircraft you control, real weather**
 - **New start screen:** Play (Airport, Traffic, Difficulty, Weather, Rules, then Start), Learn (lessons, demo, guide) and Settings. Every option is a drop-down list you click, or use the arrow keys and ENTER.
 - **One "Traffic" choice**, defaulting to **live aircraft you control**: real aircraft near your airport (free ADS-B from adsb.lol, airplanes.live as backup) become your traffic, and simulated ones fill quiet gaps. Also: watch only, your own SDR, simulated only (offline), or Flightradar24.
