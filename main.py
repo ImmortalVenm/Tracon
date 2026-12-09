@@ -30,7 +30,7 @@ DEFAULTS = {
     "sdr_host": "127.0.0.1", "sbs_port": 30003, "http_port": 8080, "poll_s": 5,
     "fr24_token": "", "airspace": "airspaces/central_coast.json",
     "live_overlay": True, "fill_with_sim": True, "real_weather": True,
-    "fallback_wind": [290, 10], "sound": True, "voice": False, "voice_commands": True, "voice_send": "send", "window": "fit", "dpi": "auto",
+    "fallback_wind": [290, 10], "sound": True, "voice": False, "voice_commands": True, "voice_send": "send", "window": "fit", "dpi": "auto", "chart_edge": "fade",
     "map_detail": 1, "chart_backdrop": False, "chart_override": "", "show_howto": True,
     "rules": "classic", "weather": "clear", "pilots": "perfect", "emergencies": "none", "equipment": "perfect",
     "traffic": "live", "weather_mode": "real", "sdr_link": "sbs", "show_real_marker": True, "radar_overlay": True,
@@ -192,7 +192,8 @@ def chart_update(cfg, name=None, chart_file=None, progress=print):
     if chart_file:
         png = charts.build_backdrop(chart_file, center, radius, charts.backdrop_name(center), progress=progress)
     else:
-        png = charts.make_for(center, radius, name or cfg.get("chart_override", ""), progress)
+        png = charts.make_for(center, radius, name or cfg.get("chart_override", ""), progress,
+                              join=cfg.get("chart_edge", "fade") == "join")
     cfg["chart_backdrop"] = True
     save_config(cfg)
     return png

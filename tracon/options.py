@@ -54,6 +54,8 @@ WINDOW = [("fit", "Fit my screen", "biggest window that fits (best for laptops)"
           ((2560, 1440), "2560 x 1440", "")]
 DPI = [("auto", "Automatic", "sharp up to 150 % Windows scaling"), ("sharp", "Sharp", "real screen pixels"),
        ("stretch", "Let Windows enlarge it", "bigger, a little soft")]
+CHART_EDGE = [("fade", "Fade out", "the chart fades away just past your airspace"),
+              ("join", "Join the next charts", "also downloads the neighbouring sectionals")]
 DETAIL = [(0, "Basic", "rings, airports, fixes"), (1, "Normal", "+ airways and airspace"),
           (2, "Everything", "+ all fixes")]
 

@@ -171,7 +171,7 @@ def _tif_from(path):
 # Backdrop layers: a sharp inner image for zoomed-in work and a wider, lighter one so
 # the chart still fills the scope at full zoom-out (the view reaches ~3.1x radius on a 21:9 screen).
 LAYERS = ((1.15, 4096), (3.2, 2560))      # (half-width as a multiple of the radius, pixels)
-FORMAT = 2                                  # bump when the backdrop layout changes
+FORMAT = 3                                  # bump when the backdrop layout changes (3: collar trimmed)
 
 
 def _save_rgba(rgb, alpha, png):
@@ -189,55 +189,135 @@ def _save_rgba(rgb, alpha, png):
     pygame.image.save(surf, png)
 
 
-def build_backdrop(tif_or_zip, center, radius_nm, out_name, layers=LAYERS, progress=print):
-    """Re-project the chart onto the game's local grid (equirectangular, NM), one PNG per layer."""
+def _name_from_path(path):
+    """Which sectional a downloaded/handed-in file is, from its name (e.g. Los_Angeles_20261029.zip)."""
+    base = os.path.basename(path).replace("_", " ").replace("%20", " ").lower()
+    hits = [n for n in COVERAGE if base.startswith(n.lower())]
+    return max(hits, key=len) if hits else None
+
+
+def neatline(name, inset_deg=0.01, steps=48):
+    """The map body's outline (lat, lon) from the FAA corner table, edges densified so a curved
+    parallel stays on the parallel once projected. Pulled in slightly so the black border and the
+    printed margin (legend, title block, notes) never show."""
+    sw, nw, se, ne = COVERAGE[name]
+    lat_c = (sw[0] + nw[0]) / 2
+    import math
+    k = 1 / max(0.2, math.cos(math.radians(lat_c)))
+    sw = (sw[0] + inset_deg, sw[1] + inset_deg * k)
+    nw = (nw[0] - inset_deg, nw[1] + inset_deg * k)
+    ne = (ne[0] - inset_deg, ne[1] - inset_deg * k)
+    se = (se[0] + inset_deg, se[1] - inset_deg * k)
+    ring = []
+    for a, b in ((sw, se), (se, ne), (ne, nw), (nw, sw)):
+        for i in range(steps):
+            t = i / steps
+            ring.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+    return ring
+
+
+def charts_around(center, half_nm, primary):
+    """The primary sectional plus the neighbours that cover any part of the square around the airspace."""
+    import math
+    lat0, lon0 = center
+    k = math.cos(math.radians(lat0))
+    names = [primary] if primary else []
+    n = 9
+    for i in range(n):
+        for j in range(n):
+            y = -half_nm + 2 * half_nm * i / (n - 1)
+            x = -half_nm + 2 * half_nm * j / (n - 1)
+            c = sectional_for(lat0 + y / 60.0, lon0 + x / (60.0 * k))
+            if c and c not in names:
+                names.append(c)
+    return names
+
+
+def _read_rgb(src):
+    import numpy as np
+    if src.count >= 3:
+        return [src.read(i + 1) for i in range(3)]
+    idx = src.read(1)                           # palette (8-bit colour map) image
+    cmap = src.colormap(1)
+    lut = np.zeros((256, 3), dtype=np.uint8)
+    for k, v in cmap.items():
+        lut[k] = v[:3]
+    return [lut[idx][:, :, i] for i in range(3)]
+
+
+def build_backdrop(sources, center, radius_nm, out_name, layers=LAYERS, progress=print, joined=False):
+    """Re-project chart(s) onto the game's local grid (equirectangular, NM), one PNG per layer.
+
+    sources: a .zip/.tif path, or a list of (path, sectional name or None) with the main chart first.
+    Each chart is cut to its map body (the FAA corner table), so the printed margin never shows.
+    Later sources only fill where earlier ones have nothing."""
     import numpy as np
     import rasterio
+    from rasterio.features import geometry_mask
     from rasterio.warp import reproject, Resampling, transform as warp_transform
     from rasterio.transform import from_bounds
 
-    tif = _tif_from(tif_or_zip)
+    if isinstance(sources, (str, os.PathLike)):
+        sources = [(sources, _name_from_path(sources))]
     lat0, lon0 = center
     # Same maths as tracon.geo.Projection: 60 NM per degree of latitude.
     R = 60 * 1852.0 * 180.0 / 3.141592653589793
     dst_crs = f"+proj=eqc +lat_ts={lat0} +lat_0={lat0} +lon_0={lon0} +x_0=0 +y_0=0 +R={R} +units=m +no_defs"
     os.makedirs(CACHE, exist_ok=True)
+    grids = []
+    for mult, px in layers:
+        half = radius_nm * mult * 1852.0
+        grids.append((half, px, from_bounds(-half, -half, half, half, px, px),
+                      np.zeros((px, px, 3), dtype=np.uint8), np.zeros((px, px), dtype=np.uint8)))
+    used = []
+    for n_src, (path, name) in enumerate(sources):
+        tif = _tif_from(path)
+        with rasterio.open(tif) as src:
+            progress(f"Chart {os.path.basename(tif)}: {src.width}x{src.height}")
+            if n_src == 0:
+                xs, ys = warp_transform("EPSG:4326", src.crs, [lon0], [lat0])
+                r, c = src.index(xs[0], ys[0])
+                if not (0 <= r < src.height and 0 <= c < src.width):
+                    raise ValueError("The airspace centre is not on this chart - try the neighbouring sectional.")
+            bands = _read_rgb(src)
+            if name in COVERAGE:                # keep only the map body
+                ring = neatline(name)
+                xs, ys = warp_transform("EPSG:4326", src.crs, [p[1] for p in ring], [p[0] for p in ring])
+                geom = {"type": "Polygon", "coordinates": [list(zip(xs, ys)) + [(xs[0], ys[0])]]}
+                inside = geometry_mask([geom], out_shape=(src.height, src.width), transform=src.transform,
+                                       invert=True)
+                valid = inside.astype(np.uint8) * 255
+                del inside
+            else:
+                valid = np.full((src.height, src.width), 255, dtype=np.uint8)
+                progress("  (unknown chart: its printed margin can't be trimmed)")
+            for half, px, dst_tf, rgb_out, a_out in grids:
+                alpha = np.zeros((px, px), dtype=np.uint8)
+                reproject(valid, alpha, src_transform=src.transform, src_crs=src.crs,
+                          dst_transform=dst_tf, dst_crs=dst_crs, resampling=Resampling.nearest)
+                fill = (alpha > 0) & (a_out == 0)
+                if not fill.any():
+                    continue
+                for i, band in enumerate(bands):
+                    tmp = np.zeros((px, px), dtype=np.uint8)
+                    reproject(band, tmp, src_transform=src.transform, src_crs=src.crs,
+                              dst_transform=dst_tf, dst_crs=dst_crs, resampling=Resampling.bilinear)
+                    rgb_out[..., i][fill] = tmp[fill]
+                a_out[fill] = 255
+            del bands, valid
+        used.append(os.path.basename(tif))
     out = []
-    with rasterio.open(tif) as src:
-        progress(f"Chart {os.path.basename(tif)}: {src.width}x{src.height}, {src.crs.to_string()[:60]}")
-        xs, ys = warp_transform("EPSG:4326", src.crs, [lon0], [lat0])
-        r, c = src.index(xs[0], ys[0])
-        if not (0 <= r < src.height and 0 <= c < src.width):
-            raise ValueError("The airspace centre is not on this chart - try the neighbouring sectional.")
-        if src.count >= 3:
-            bands = [src.read(i + 1) for i in range(3)]
-        else:                                   # palette (8-bit colour map) image
-            idx = src.read(1)
-            cmap = src.colormap(1)
-            lut = np.zeros((256, 3), dtype=np.uint8)
-            for k, v in cmap.items():
-                lut[k] = v[:3]
-            bands = [lut[idx][:, :, i] for i in range(3)]
-        ones = np.full(bands[0].shape, 255, dtype=np.uint8)
-        for n, (mult, px) in enumerate(layers):
-            half = radius_nm * mult * 1852.0
-            dst_tf = from_bounds(-half, -half, half, half, px, px)
-            rgb = np.zeros((3, px, px), dtype=np.uint8)
-            for i, band in enumerate(bands):
-                reproject(band, rgb[i], src_transform=src.transform, src_crs=src.crs,
-                          dst_transform=dst_tf, dst_crs=dst_crs, resampling=Resampling.bilinear)
-            alpha = np.zeros((px, px), dtype=np.uint8)     # 255 where the chart has data, 0 beyond its edge
-            reproject(ones, alpha, src_transform=src.transform, src_crs=src.crs,
-                      dst_transform=dst_tf, dst_crs=dst_crs, resampling=Resampling.nearest)
-            png = os.path.join(CACHE, f"{out_name}_L{n}.png")
-            _save_rgba(np.transpose(rgb, (1, 2, 0)), alpha, png)
-            out.append({"png": png, "half_nm": half / 1852.0})
-            progress(f"Chart layer {n + 1}/{len(layers)} saved: {png}")
+    for n, (half, px, _, rgb_out, a_out) in enumerate(grids):
+        png = os.path.join(CACHE, f"{out_name}_L{n}.png")
+        _save_rgba(rgb_out, a_out, png)
+        out.append({"png": png, "half_nm": half / 1852.0})
+        progress(f"Chart layer {n + 1}/{len(grids)} saved: {png}")
     inner = min(out, key=lambda m: m["half_nm"])
     meta = os.path.join(CACHE, f"{out_name}.json")
     with open(meta, "w", encoding="utf-8") as f:
         json.dump({"format": FORMAT, "png": inner["png"], "half_nm": inner["half_nm"], "layers": out,
-                   "radius_nm": radius_nm, "center": [lat0, lon0], "source": os.path.basename(tif)}, f)
+                   "radius_nm": radius_nm, "center": [lat0, lon0], "source": ", ".join(used),
+                   "joined": bool(joined)}, f)
     return inner["png"]
 
 
@@ -248,9 +328,11 @@ def backdrop_layers(m):
                   key=lambda t: -t[1])
 
 
-def backdrop_stale(m, radius_nm):
-    """True if this cached backdrop is too small to fill the scope when zoomed out."""
-    return m.get("format", 1) < FORMAT or max(h for _, h in backdrop_layers(m)) < radius_nm * 3.0 - 1e-6
+def backdrop_stale(m, radius_nm, joined=False):
+    """True if this cached backdrop needs building again: older format (margin not trimmed, too small
+    to fill the scope zoomed out) or the "join neighbouring charts" setting changed."""
+    return (m.get("format", 1) < FORMAT or max(h for _, h in backdrop_layers(m)) < radius_nm * 3.0 - 1e-6
+            or bool(m.get("joined", False)) != bool(joined))
 
 
 def chart_for(center, override=""):
@@ -260,14 +342,23 @@ def chart_for(center, override=""):
     return sectional_for(center[0], center[1])
 
 
-def make_for(center, radius_nm, override="", progress=print):
-    """Download the right sectional for this airspace and build its backdrop. Returns the PNG path."""
+def make_for(center, radius_nm, override="", progress=print, join=False):
+    """Download the right sectional for this airspace and build its backdrop. Returns the PNG path.
+    join=True also downloads the neighbouring sectionals so the map carries on past the chart's edge."""
     name = chart_for(center, override)
     if name is None:
         raise RuntimeError("No FAA sectional covers this airport.")
-    progress(f"Chart: {name} sectional")
-    path = download_sectional(name, progress)
-    return build_backdrop(path, center, radius_nm, backdrop_name(center), progress=progress)
+    names = charts_around(center, radius_nm * LAYERS[-1][0], name) if join else [name]
+    progress("Chart: " + " + ".join(f"{n} sectional" for n in names))
+    sources = []
+    for n in names:
+        try:
+            sources.append((download_sectional(n, progress), n))
+        except RuntimeError as e:
+            if n == name:
+                raise
+            progress(f"  skipped {n}: {e}")
+    return build_backdrop(sources, center, radius_nm, backdrop_name(center), progress=progress, joined=join)
 
 
 def backdrop_name(center):

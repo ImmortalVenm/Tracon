@@ -92,8 +92,9 @@ Use **Airport** on the start screen to switch between airspaces.
 
 ### Chart backdrop (optional)
 1. In the game, click the **chart** button on the left rail (or press **F9**). The first time, the game downloads the FAA sectional that covers your airport and fits it under the scope; it appears when it's ready.
-2. The chart is chosen automatically from the airport's position, using the corner coordinates in the FAA's chart specification (IAC 2). To force a different one: **Settings → Maps & FAA data → Chart backdrop**.
-3. Running from source, the one-time chart add-on (`rasterio`) installs when you use **Settings → Maps & FAA data → Download the chart now**.
+2. **Chart beyond your airspace** (Settings → Maps & FAA data): *Fade out* (default) fades the chart into the scope just past your airspace ring, like a radar video map. *Join the next charts* also downloads the neighbouring sectionals so the map carries on when you zoom out. The printed legend and margins are always trimmed off.
+3. The chart is chosen automatically from the airport's position, using the corner coordinates in the FAA's chart specification (IAC 2). To force a different one: **Settings → Maps & FAA data → Chart backdrop**.
+4. Running from source, the one-time chart add-on (`rasterio`) installs when you use **Settings → Maps & FAA data → Download the chart now**.
 
 SkyVector and FltPlan.com show these same FAA charts. TRACON 2026 takes them straight from the FAA, because SkyVector's terms only allow attributed screenshots and FltPlan.com needs an account.
 
@@ -197,6 +198,7 @@ You can put several commands on one line: `AAL123 ACC H250 D60 S210`
 - **Windows display scaling** (Settings → Display): *Automatic* draws at your screen's real resolution for sharp text when Windows scaling is 150 % or less, and lets Windows enlarge the game above that. Pick *Let Windows enlarge it* if the text looks too small, or *Sharp* for the crispest picture.
 - Turn a 2-in-1 upright (tablet mode) and the strips panel moves under the radar.
 - **Touch:** tap works like a click. Two fingers: pinch to zoom, drag to pan.
+- **Touch keyboard:** tap the command box with your finger (or the keyboard button at its right end) and Windows' touch keyboard opens. While it's up, what you type also shows at the top of the radar, because the keyboard covers the bottom of the screen.
 
 ### Voice commands (new in v1.5)
 Hold **V**, say the instruction the way a controller would, then let go. A quick tap of V still types the letter V.
@@ -300,7 +302,8 @@ The script makes its own build environment (`.venv-build`), runs the self-test, 
 ## 10. Known limits
 - **Built-in airspace:** airport, runway-end and VORTAC positions come from OurAirports (sourced from FAA data). The gate names (PASOS, KERNN and so on) are made up, and the coastline is a rough sketch. Press **U** for the real FAA version.
 - **FAA airspace:** procedures are simplified to fix-to-fix legs with their altitude and speed limits. Arcs, holds-in-lieu and missed approaches are not flown.
-- The chart backdrop uses only the main body of one sectional. The legend margins are not trimmed.
+- The chart backdrop is cut to each sectional's map body using the corner coordinates in the FAA chart specification, pulled in by about 0.6 NM so the border line never shows. Where no sectional covers an area (open ocean), the scope stays dark even with "Join the next charts".
+- The Windows touch keyboard is opened through Windows' own (undocumented but widely used) touch-keyboard interface. If it doesn't appear, tap the keyboard icon on the taskbar.
 - Wind is one simple wind for the whole sector (1.5x stronger aloft). Terrain is not modelled.
 - Real radar is drawn for you to see; pilots only ask to deviate around the simulated storm cells ("Real weather + extra storms" or "Stormy"), not around real radar echoes yet.
 - The Commands pop-out window uses pygame-ce's second-window support. It was tested on a virtual display; if your desktop has trouble with it, use the Commands tab.

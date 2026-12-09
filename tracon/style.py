@@ -219,6 +219,12 @@ def icon(surf, name, c, col, s=20):
         pygame.draw.polygon(surf, col, [P(10, 2), P(18, 17), P(2, 17)], 2)
         pygame.draw.line(surf, col, P(10, 8), P(10, 12), 2)
         pygame.draw.circle(surf, col, P(10, 14.5), max(1, int(1.2 * k)))
+    elif name == "keyboard":
+        pygame.draw.rect(surf, col, pygame.Rect(P(2, 5), (16 * k, 10 * k)), 2, border_radius=max(1, int(2 * k)))
+        for row, n in ((8, 4), (11, 4)):
+            for i in range(n):
+                pygame.draw.rect(surf, col, pygame.Rect(P(5 + i * 3.2, row - 0.6), (max(1, 1.6 * k), max(1, 1.4 * k))))
+        pygame.draw.line(surf, col, P(7, 13.2), P(13, 13.2), max(1, int(1.4 * k)))
     elif name == "mic":
         pygame.draw.rect(surf, col, pygame.Rect(P(7, 2), (6 * k, 11 * k)), 2, border_radius=int(3 * k))
         pygame.draw.arc(surf, col, pygame.Rect(P(4, 5), (12 * k, 11 * k)), math.pi, 2 * math.pi, 2)
