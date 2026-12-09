@@ -30,7 +30,7 @@ DEFAULTS = {
     "sdr_host": "127.0.0.1", "sbs_port": 30003, "http_port": 8080, "poll_s": 5,
     "fr24_token": "", "airspace": "airspaces/central_coast.json",
     "live_overlay": True, "fill_with_sim": True, "real_weather": True,
-    "fallback_wind": [290, 10], "sound": True, "voice": False, "voice_commands": True, "voice_send": "send", "window": [1600, 960],
+    "fallback_wind": [290, 10], "sound": True, "voice": False, "voice_commands": True, "voice_send": "send", "window": "fit", "dpi": "auto",
     "map_detail": 1, "chart_backdrop": False, "chart_override": "", "show_howto": True,
     "rules": "classic", "weather": "clear", "pilots": "perfect", "emergencies": "none", "equipment": "perfect",
     "traffic": "live", "weather_mode": "real", "sdr_link": "sbs", "show_real_marker": True, "radar_overlay": True,
@@ -321,11 +321,10 @@ def play_session(cfg, audio, action):
 def run(cfg, show_menu=True):
     import pygame
     from tracon.audio import Audio
+    from tracon import display
+    display.setup_scaling(cfg)              # must come before the window exists
     pygame.init()
-    if cfg.get("fullscreen"):
-        pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
-    else:
-        pygame.display.set_mode(tuple(cfg.get("window", [1600, 960])), pygame.RESIZABLE)
+    display.open_window(cfg)
     pygame.display.set_caption(f"TRACON 2026  v{__version__}")
     pygame.key.start_text_input()
     if show_menu and cfg.get("show_howto", True):

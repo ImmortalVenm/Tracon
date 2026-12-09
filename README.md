@@ -192,6 +192,12 @@ Type a command and press ENTER. You can leave out the callsign if an aircraft is
 
 You can put several commands on one line: `AAL123 ACC H250 D60 S210`
 
+### Screen size, laptops and 2-in-1s (new in v1.5)
+- The window opens at the biggest size that fits your screen (**Settings → Display → Window size → Fit my screen**). It never opens bigger than the screen, whatever Windows display scaling you use.
+- **Windows display scaling** (Settings → Display): *Automatic* draws at your screen's real resolution for sharp text when Windows scaling is 150 % or less, and lets Windows enlarge the game above that. Pick *Let Windows enlarge it* if the text looks too small, or *Sharp* for the crispest picture.
+- Turn a 2-in-1 upright (tablet mode) and the strips panel moves under the radar.
+- **Touch:** tap works like a click. Two fingers: pinch to zoom, drag to pan.
+
 ### Voice commands (new in v1.5)
 Hold **V**, say the instruction the way a controller would, then let go. A quick tap of V still types the letter V.
 

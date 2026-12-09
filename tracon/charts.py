@@ -169,8 +169,8 @@ def _tif_from(path):
 
 
 # Backdrop layers: a sharp inner image for zoomed-in work and a wider, lighter one so
-# the chart still fills the scope at full zoom-out (the view reaches ~2.2x radius on wide screens).
-LAYERS = ((1.15, 4096), (2.6, 2048))      # (half-width as a multiple of the radius, pixels)
+# the chart still fills the scope at full zoom-out (the view reaches ~3.1x radius on a 21:9 screen).
+LAYERS = ((1.15, 4096), (3.2, 2560))      # (half-width as a multiple of the radius, pixels)
 FORMAT = 2                                  # bump when the backdrop layout changes
 
 
@@ -250,7 +250,7 @@ def backdrop_layers(m):
 
 def backdrop_stale(m, radius_nm):
     """True if this cached backdrop is too small to fill the scope when zoomed out."""
-    return m.get("format", 1) < FORMAT or max(h for _, h in backdrop_layers(m)) < radius_nm * 2.4 - 1e-6
+    return m.get("format", 1) < FORMAT or max(h for _, h in backdrop_layers(m)) < radius_nm * 3.0 - 1e-6
 
 
 def chart_for(center, override=""):

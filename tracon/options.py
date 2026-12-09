@@ -50,8 +50,10 @@ WIND_DIR = [(d, f"{d:03d}°", "") for d in range(0, 360, 30)]
 WIND_SPD = [(k, "Calm" if k == 0 else f"{k} kt", "") for k in (0, 5, 10, 15, 20, 25, 30)]
 SDR_LINK = [("sbs", "SBS (port 30003)", "dump1090 --net: the usual choice"),
             ("dump1090", "dump1090 web page (aircraft.json)", "if only the web map is reachable")]
-WINDOW = [((1280, 720), "1280 x 720", ""), ((1600, 960), "1600 x 960", ""), ((1920, 1080), "1920 x 1080", ""),
+WINDOW = [("fit", "Fit my screen", "biggest window that fits (best for laptops)"), ((1280, 720), "1280 x 720", ""), ((1600, 960), "1600 x 960", ""), ((1920, 1080), "1920 x 1080", ""),
           ((2560, 1440), "2560 x 1440", "")]
+DPI = [("auto", "Automatic", "sharp up to 150 % Windows scaling"), ("sharp", "Sharp", "real screen pixels"),
+       ("stretch", "Let Windows enlarge it", "bigger, a little soft")]
 DETAIL = [(0, "Basic", "rings, airports, fixes"), (1, "Normal", "+ airways and airspace"),
           (2, "Everything", "+ all fixes")]
 

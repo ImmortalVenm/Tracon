@@ -7,6 +7,7 @@
 5. v1.4: chart picker, METAR decoding, live aircraft following their real path, menus, Commands panel
 6. v1.5: the chart backdrop fills the scope at full zoom-out and stays lined up at every zoom
 7. v1.5: voice commands - spoken ATC phrases become commands; hold V to talk, tap V to type V
+8. v1.5: the window fits small / scaled / portrait screens, and two-finger touch zooms and pans
 Exits non-zero if anything fails.
 """
 import os
@@ -496,6 +497,40 @@ def test_v15_voice():
         check("voice commands", False, "crashed")
 
 
+def test_v15_screens():
+    print("8. v1.5 screen sizes and touch")
+    import pygame
+    from tracon import display
+    from tracon.ui import UI
+    try:
+        check("1600x960 fits a 125% laptop (1536x864)", display.fit_size((1600, 960), (1536, 864)) == (1520, 768), "")
+        check("'fit' fills a 1920x1080 screen", display.fit_size(display.wanted({"window": "fit"}), (1920, 1080))
+              == (1904, 984), "")
+        check("a small window is left alone", display.fit_size((1280, 720), (1920, 1080)) == (1280, 720), "")
+        cfg = cfg_for(airspace="central_coast")
+        sim, _ = build(cfg)
+        for size in ((1024, 768), (1280, 720), (1920, 1080), (800, 1232)):
+            pygame.display.set_mode(size)
+            ui = UI(sim, cfg, None)
+            ui.draw()
+            sr, pr = ui.scope_rect(), ui.panel_rect()
+            ok = ui.screen.get_size() == size and not sr.colliderect(pr) and pr.right <= size[0] \
+                and pr.bottom <= size[1] and sr.w >= 300 and sr.h >= 300
+            check(f"game screen uses the whole {size[0]}x{size[1]} window", ok,
+                  f"scope {tuple(sr)} panel {tuple(pr)} portrait={ui.portrait()}")
+        r = ui.scope_rect()
+        w, h = ui.screen.get_size()
+        before = ui.to_nm(r.centerx, r.centery)
+        for _ in range(5):
+            ui.handle(pygame.event.Event(pygame.MULTIGESTURE, touch_id=0, x=r.centerx / w, y=r.centery / h,
+                                         rotated=0.0, pinched=0.05, num_fingers=2))
+        after = ui.to_nm(r.centerx, r.centery)
+        check("pinch zooms around the fingers", ui.zoom > 1.5 and abs(before[0] - after[0]) < 0.01, f"{ui.zoom:.2f}")
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        check("screen sizes", False, "crashed")
+
+
 if __name__ == "__main__":
     test_sectors()
     test_lessons()
@@ -504,6 +539,7 @@ if __name__ == "__main__":
     test_v14()
     test_v15_chart()
     test_v15_voice()
+    test_v15_screens()
     print()
     if FAILS:
         print(f"{len(FAILS)} FAILED: {', '.join(FAILS)}")

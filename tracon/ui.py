@@ -11,6 +11,7 @@ from .aircraft import INCOMING, OWNED, HANDED, WAITING
 from .geo import bearing, dist, move
 
 TOP_H, RAIL_W, PANEL_W, CMD_H = 56, 60, 380, 76
+PANEL_MIN = 300                 # the side panel narrows to this on small or portrait screens
 ZOOM_MIN, ZOOM_MAX = 0.8, 6.0
 SEL_H = 196                                  # selected-aircraft section at the bottom of the panel
 BLOCK_W, BLOCK_H = 112, 46
@@ -86,11 +87,12 @@ class UI:
         self.sim = sim
         self.cfg = cfg
         self.audio = audio
-        if cfg.get("fullscreen") and pygame.display.get_surface() is not None and \
-                pygame.display.get_surface().get_flags() & pygame.FULLSCREEN:
-            self.screen = pygame.display.get_surface()
+        cur = pygame.display.get_surface()
+        if cur is not None and bool(cur.get_flags() & pygame.FULLSCREEN) == bool(cfg.get("fullscreen")):
+            self.screen = cur                # keep the window the player already has (and its size)
         else:
-            self.screen = pygame.display.set_mode(tuple(cfg.get("window", [1600, 960])), pygame.RESIZABLE)
+            from .display import open_window
+            self.screen = open_window(cfg)
         self.fullscreen = bool(self.screen.get_flags() & pygame.FULLSCREEN)
         from . import __version__
         pygame.display.set_caption(f"TRACON 2026 v{__version__} - " + sim.airspace.name)
@@ -152,7 +154,29 @@ class UI:
     # ----------------------------------------------------------------- geometry
     def scope_rect(self):
         w, h = self.screen.get_size()
-        return pygame.Rect(RAIL_W, TOP_H, max(200, w - RAIL_W - PANEL_W), max(200, h - TOP_H - CMD_H))
+        pr = self.panel_rect()
+        if self.portrait():
+            return pygame.Rect(RAIL_W, TOP_H, w - RAIL_W, max(200, pr.top - TOP_H))
+        return pygame.Rect(RAIL_W, TOP_H, max(200, w - RAIL_W - pr.w), max(200, h - TOP_H - CMD_H))
+
+    def portrait(self):
+        """Tall window (a 2-in-1 in tablet mode, turned upright): the panel goes under the scope."""
+        w, h = self.screen.get_size()
+        return h > w * 1.15
+
+    def panel_rect(self):
+        """Strips/Messages/Weather/Commands panel: on the right (380 px, narrower on small screens),
+        or along the bottom in portrait."""
+        w, h = self.screen.get_size()
+        avail = h - TOP_H - CMD_H
+        if self.portrait():
+            ph = int(max(260, min(480, avail * 0.38)))
+            return pygame.Rect(0, h - CMD_H - ph, w, ph)
+        pw = int(max(PANEL_MIN, min(PANEL_W, w - RAIL_W - avail)))
+        return pygame.Rect(w - pw, TOP_H, pw, avail)
+
+    def panel_w(self):
+        return self.panel_rect().w
 
     def scale(self):
         r = self.scope_rect()
@@ -356,8 +380,10 @@ class UI:
                 if self.fullscreen:
                     self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
                 else:
-                    self.screen = pygame.display.set_mode(tuple(self.cfg.get("window", [1600, 960])),
-                                                          pygame.RESIZABLE)
+                    from .display import open_window
+                    self.screen = open_window(dict(self.cfg, fullscreen=False))
+        elif ev.type == pygame.MULTIGESTURE and ev.num_fingers == 2:
+            self.touch_gesture(ev.x, ev.y, ev.pinched)
         elif ev.type == pygame.MOUSEWHEEL:
             mx, my = pygame.mouse.get_pos()
             if self.scope_rect().collidepoint(mx, my):
@@ -366,7 +392,7 @@ class UI:
                 after = self.to_nm(mx, my)
                 self.pan[0] += before[0] - after[0]
                 self.pan[1] += before[1] - after[1]
-            elif mx > self.screen.get_width() - PANEL_W:
+            elif self.panel_rect().collidepoint(mx, my):
                 if self.tab == "commands":
                     self.cmd_scroll = max(0, self.cmd_scroll - ev.y * 40)
                 else:
@@ -585,13 +611,7 @@ class UI:
             S.rrect(scr, pill, S.GOOD if good else S.ALARM, None, 5)
             S.text(scr, rank, pill.center, S.BG, 11, 700, anchor="center")
             x = pill.right + 14
-            st = sim.stats
-            errs = st["sep_errors"] + st["handoff_errors"] + st["go_arounds"] + st["exits_bad"]
-            for lab, val, col in (("Landed", st["landed"], S.TEXT), ("Departed", st["departed"], S.TEXT),
-                                  ("Errors", errs, S.ALARM_TXT if errs else S.TEXT)):
-                r = S.text(scr, lab, (x, TOP_H // 2), S.MUTED, 12, anchor="midleft")
-                r = S.text(scr, str(val), (r.right + 4, TOP_H // 2), col, 12, 700, anchor="midleft")
-                x = r.right + 12
+        left_end = x
         # right side, built right to left
         rx = w - 16
         speeds = [("pause", None)] + [(f"{n}×", n) for n in (1, 2, 4, 8)]
@@ -636,8 +656,24 @@ class UI:
         else:
             label, dot = "Simulated traffic", S.FAINT
         cw = S.width(label, 12, 500) + 34
-        S.chip(scr, (rx - cw, TOP_H // 2 - 14), label, h=28, dot=dot)
-        rx -= cw + 16
+        if rx - cw > left_end + 8:                # narrow window: leave the traffic chip out
+            S.chip(scr, (rx - cw, TOP_H // 2 - 14), label, h=28, dot=dot)
+            rx -= cw + 16
+        # left: landed / departed / errors, as many as fit (Errors is kept to the last)
+        if sim.mode != "live-watch":
+            st = sim.stats
+            errs = st["sep_errors"] + st["handoff_errors"] + st["go_arounds"] + st["exits_bad"]
+            items = [("Landed", st["landed"], S.TEXT), ("Departed", st["departed"], S.TEXT),
+                     ("Errors", errs, S.ALARM_TXT if errs else S.TEXT)]
+
+            def width(it):
+                return S.width(it[0], 12) + 4 + S.width(str(it[1]), 12, 700) + 12
+            while items and x + sum(width(it) for it in items) > rx - 8:
+                items.pop(0 if len(items) > 1 and items[0][0] != "Errors" else -1)
+            for lab, val, col in items:
+                r = S.text(scr, lab, (x, TOP_H // 2), S.MUTED, 12, anchor="midleft")
+                r = S.text(scr, str(val), (r.right + 4, TOP_H // 2), col, 12, 700, anchor="midleft")
+                x = r.right + 12
         # centre: clock + progress
         cx_left, cx_right = x + 10, rx
         if cx_right - cx_left > 260:
@@ -670,7 +706,7 @@ class UI:
     # ----------------------------------------------------------------- layer rail
     def draw_rail(self):
         scr = self.screen
-        _, h = scr.get_size()
+        h = self.scope_rect().bottom + CMD_H       # the rail runs beside the scope only
         pygame.draw.rect(scr, S.BAR, (0, TOP_H, RAIL_W, h - TOP_H - CMD_H))
         pygame.draw.line(scr, S.LINE, (RAIL_W - 1, TOP_H), (RAIL_W - 1, h - CMD_H))
         mouse = pygame.mouse.get_pos()
@@ -709,6 +745,26 @@ class UI:
             tr = pygame.Rect(r.right + 10, r.centery - 13, tw, 26)
             S.rrect(scr, tr, S.CARD, S.CARD_LINE, 6)
             S.text(scr, lab, tr.center, S.TEXT2, 12, 500, anchor="center")
+
+    def touch_gesture(self, nx, ny, pinched):
+        """Two fingers on a touchscreen: pinch to zoom around them, move them together to pan.
+        nx, ny: the fingers' centre as 0-1 of the window (SDL gives normalised touch positions)."""
+        w, h = self.screen.get_size()
+        px, py = nx * w, ny * h
+        now = time.time()
+        prev = getattr(self, "_gesture", None)
+        self._gesture = (px, py, now)
+        if not self.scope_rect().collidepoint(px, py):
+            return
+        before = self.to_nm(px, py)
+        self.zoom = max(ZOOM_MIN, min(ZOOM_MAX, self.zoom * (1 + pinched * 3)))
+        after = self.to_nm(px, py)
+        self.pan[0] += before[0] - after[0]
+        self.pan[1] += before[1] - after[1]
+        if prev and now - prev[2] < 0.25:            # same gesture: follow the fingers
+            s = self.scale()
+            self.pan[0] -= (px - prev[0]) / s
+            self.pan[1] += (py - prev[1]) / s
 
     def reset_view(self):
         self.zoom, self.pan = 1.0, [0.0, 0.0]
@@ -1231,16 +1287,20 @@ class UI:
     def draw_panel(self):
         scr, sim = self.screen, self.sim
         w, h = scr.get_size()
-        x0 = w - PANEL_W
-        bottom = h - CMD_H
-        pygame.draw.rect(scr, S.BAR, (x0, TOP_H, PANEL_W, bottom - TOP_H))
-        pygame.draw.line(scr, S.LINE, (x0, TOP_H), (x0, bottom))
+        pr = self.panel_rect()
+        pw, x0, top, bottom = pr.w, pr.x, pr.y, pr.bottom
+        pygame.draw.rect(scr, S.BAR, pr)
+        if self.portrait():
+            pygame.draw.line(scr, S.LINE, (x0, top), (pr.right, top))
+        else:
+            pygame.draw.line(scr, S.LINE, (x0, top), (x0, bottom))
         # tabs
         x = x0 + 12
-        ty = TOP_H + 4
-        for key, label in (("strips", "Strips"), ("messages", "Messages"), ("weather", "Weather"),
-                           ("commands", "Commands")):
-            tw = S.width(label, 13, 600) + 20
+        ty = top + 4
+        tabs = (("strips", "Strips"), ("messages", "Messages"), ("weather", "Weather"), ("commands", "Commands"))
+        pad = max(8, min(20, (pw - 24 - 12 - sum(S.width(lab, 13, 600) for _, lab in tabs)) // len(tabs)))
+        for key, label in tabs:
+            tw = S.width(label, 13, 600) + pad
             r = pygame.Rect(x, ty, tw, 36)
             on = self.tab == key
             S.text(scr, label, r.center, S.TEXT if on else S.MUTED, 13, 600 if on else 500, anchor="center")
@@ -1248,10 +1308,10 @@ class UI:
                 pygame.draw.line(scr, S.ACCENT, (r.x, r.bottom - 1), (r.right, r.bottom - 1), 2)
             self.buttons.append((r, lambda k=key: setattr(self, "tab", k)))
             x += tw + 4
-        pygame.draw.line(scr, S.LINE, (x0, ty + 37), (w, ty + 37))
+        pygame.draw.line(scr, S.LINE, (x0, ty + 37), (pr.right, ty + 37))
         sel = sim.selected if sim.selected is not None and not sim.selected.live else None
         sel_h = SEL_H if sel else 0
-        area = pygame.Rect(x0 + 12, ty + 46, PANEL_W - 24, bottom - sel_h - (ty + 46) - 8)
+        area = pygame.Rect(x0 + 12, ty + 46, pw - 24, bottom - sel_h - (ty + 46) - 8)
         self.strip_rects = []
         scr.set_clip(area.inflate(4, 0))
         if self.tab == "strips":
@@ -1264,7 +1324,7 @@ class UI:
             self._draw_weather_tab(area)
         scr.set_clip(None)
         if sel:
-            self._draw_selected(pygame.Rect(x0, bottom - SEL_H, PANEL_W, SEL_H), sel)
+            self._draw_selected(pygame.Rect(x0, bottom - SEL_H, pw, SEL_H), sel)
 
     def _section(self, x, y, label, col):
         S.text(self.screen, label, (x, y), col, 11, 600)
@@ -1516,7 +1576,10 @@ class UI:
             self.close_popout()
             return
         try:
-            self.popout = pygame.Window("TRACON 2026 - Commands", (440, 760), resizable=True)
+            from .display import desktop_size
+            dh = desktop_size()[1]
+            self.popout = pygame.Window("TRACON 2026 - Commands", (440, max(400, min(760, dh - 120))),
+                                        resizable=True)
             try:
                 self.popout.always_on_top = True
             except Exception:  # noqa: BLE001 - not every desktop supports it
@@ -1827,7 +1890,7 @@ class UI:
         r = pygame.Rect(0, h - CMD_H, w, CMD_H)
         pygame.draw.rect(scr, S.BAR, r)
         pygame.draw.line(scr, S.LINE, r.topleft, r.topright)
-        right_w = 360
+        right_w = min(PANEL_W, self.panel_w()) - 20
         field = pygame.Rect(16, r.y + 8, w - 32 - right_w - 14, 36)
         S.rrect(scr, field, S.FIELD, S.FIELD_LINE, 9)
         S.text(scr, "›", (field.x + 12, field.centery), S.ACCENT, 16, mono=True, anchor="midleft")
@@ -1837,14 +1900,16 @@ class UI:
         xx = field.x + 30
         if not shown and sel is not None and not sel.live:
             how = "type a command (or hold V and say it)" if self.listener else "type a command"
-            S.text(scr, f"{sel.callsign} selected - {how}, e.g. H270 D50 S210", (xx, field.centery),
+            S.text(scr, S.fit(f"{sel.callsign} selected - {how}, e.g. H270 D50 S210", field.right - 110 - xx, 14, mono=True),
+                   (xx, field.centery),
                    S.FAINT, 14, mono=True, anchor="midleft")
         else:
             rr = S.text(scr, S.fit(shown, field.w - 160, 14, mono=True) + cursor, (xx, field.centery), S.TEXT, 14,
                         mono=True, anchor="midleft")
             if not shown:
                 hint = "TAB selects the next aircraft · F1 commands" + (" · hold V to talk" if self.listener else "")
-                S.text(scr, hint, (rr.right + 8, field.centery), S.FAINT, 13, anchor="midleft")
+                S.text(scr, S.fit(hint, field.right - 110 - (rr.right + 8), 13), (rr.right + 8, field.centery),
+                       S.FAINT, 13, anchor="midleft")
         S.text(scr, "Enter to send", (field.right - 12, field.centery), S.MUTED, 11, anchor="midright")
         y2 = field.bottom + 8
         x = 16
