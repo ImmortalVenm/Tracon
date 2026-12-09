@@ -328,8 +328,6 @@ def build_backdrop(sources, center, radius_nm, out_name, layers=LAYERS, progress
             else:
                 valid = np.full((src.height, src.width), 255, dtype=np.uint8)
                 progress("  (unknown chart: its printed margin can't be trimmed)")
-            for r0, c0, r1, c1 in find_panels(bands, src.transform, progress):
-                valid[r0:r1, c0:c1] = 0
             for half, px, dst_tf, rgb_out, a_out in grids:
                 alpha = np.zeros((px, px), dtype=np.uint8)
                 reproject(valid, alpha, src_transform=src.transform, src_crs=src.crs,

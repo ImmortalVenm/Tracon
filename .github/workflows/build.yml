@@ -53,6 +53,8 @@ jobs:
       - run: pip install -r requirements.txt rasterio numpy
       - name: Build and render the Central Coast chart
         run: python tests/chart_real.py
+      - name: Colour probe (legend vs ocean vs land)
+        run: python tests/chart_probe.py
 
   windows:
     needs: test
