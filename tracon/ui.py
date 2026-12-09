@@ -251,7 +251,10 @@ class UI:
 
     def _fade_edges(self, img, half_nm):
         """Multiply the chart's alpha by a soft ring: full inside 1.1x the airspace radius, gone by 1.5x."""
-        import numpy as np
+        try:
+            import numpy as np                   # comes with the chart add-on (rasterio needs it)
+        except ImportError:
+            return
         rad = self.sim.airspace.radius
         w = img.get_width()
         nm = (np.arange(w) + 0.5) / w * 2 * half_nm - half_nm

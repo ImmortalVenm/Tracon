@@ -245,6 +245,43 @@ def _read_rgb(src):
     return [lut[idx][:, :, i] for i in range(3)]
 
 
+def find_panels(bands, transform=None, progress=None, min_km2=12.0, fill=0.55):
+    """Printed panels inside the map body (legend, notes, the 'Los Angeles Sectional' title block, ...):
+    large, mostly rectangular areas of plain white paper. Map land and water are always tinted, never
+    paper white. Works on a thinned copy so it's quick. Returns [(row0, col0, row1, col1)] in full-size
+    pixel rows/columns."""
+    import numpy as np
+    from rasterio import features
+    from affine import Affine
+    h, w = bands[0].shape
+    step = max(1, int(round(min(h, w) / 1600)))
+    r, g, b = (x[::step, ::step].astype(np.int16) for x in bands)
+    white = (r > 236) & (g > 236) & (b > 236) & ((np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)) < 14)
+    px_km = None
+    if transform is not None:
+        px_km = abs(transform.a) / 1000.0
+    min_px = (min_km2 / (px_km * px_km)) if px_km else (h * w) * 0.002
+    out = []
+    for geom, v in features.shapes(white.astype(np.uint8), mask=white, transform=Affine.scale(step)):
+        ring = geom["coordinates"][0]
+        xs = [p[0] for p in ring]
+        ys = [p[1] for p in ring]
+        area = 0.5 * abs(sum(xs[i] * ys[i + 1] - xs[i + 1] * ys[i] for i in range(len(ring) - 1)))
+        if area < min_px:
+            continue
+        c0, c1, r0, r1 = min(xs), max(xs), min(ys), max(ys)
+        box = (c1 - c0) * (r1 - r0)
+        if box <= 0 or area / box < fill:
+            continue
+        pad = 3 * step
+        out.append((max(0, int(r0) - pad), max(0, int(c0) - pad), min(h, int(r1) + pad), min(w, int(c1) + pad)))
+        if progress:
+            km2 = area * px_km * px_km if px_km else 0
+            progress(f"  printed panel cut: rows {int(r0)}-{int(r1)}, cols {int(c0)}-{int(c1)} "
+                     f"({km2:.0f} km2, {area / box:.0%} filled)")
+    return out
+
+
 def build_backdrop(sources, center, radius_nm, out_name, layers=LAYERS, progress=print, joined=False):
     """Re-project chart(s) onto the game's local grid (equirectangular, NM), one PNG per layer.
 
@@ -291,6 +328,8 @@ def build_backdrop(sources, center, radius_nm, out_name, layers=LAYERS, progress
             else:
                 valid = np.full((src.height, src.width), 255, dtype=np.uint8)
                 progress("  (unknown chart: its printed margin can't be trimmed)")
+            for r0, c0, r1, c1 in find_panels(bands, src.transform, progress):
+                valid[r0:r1, c0:c1] = 0
             for half, px, dst_tf, rgb_out, a_out in grids:
                 alpha = np.zeros((px, px), dtype=np.uint8)
                 reproject(valid, alpha, src_transform=src.transform, src_crs=src.crs,
