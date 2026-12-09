@@ -486,6 +486,11 @@ def settings_tabs(cfg, hooks):
         _progress_job(hooks["chart_update"], c, [
             "You can download the GEO-TIFF zip from the FAA VFR charts page and run:",
             "   python main.py --chart-file <path to the zip>"])
+    def voice_dl(c):
+        if "voice_model" in hooks:
+            _progress_job(hooks["voice_model"], c, [
+                "Voice commands use the free Vosk model vosk-model-small-en-us-0.15 (alphacephei.com).",
+                "If the download keeps failing, unzip it into ~/.tracon2026/voice/ yourself."])
     return [
         ("Traffic & live data", [
             Row("traffic", "Traffic", choices=options.TRAFFIC),
@@ -518,9 +523,13 @@ def settings_tabs(cfg, hooks):
             Row("wind_spd", "Simulated wind speed", choices=options.WIND_SPD, get=_wind_get(1), set=_wind_set(1)),
         ]),
         ("Display", [
-            Row("window", "Window size", choices=options.WINDOW, get=lambda c: tuple(c.get("window", (1600, 960))),
-                set=lambda c, v: c.__setitem__("window", list(v)), desc="applies next time TRACON starts"),
+            Row("window", "Window size", choices=options.WINDOW,
+                get=lambda c: c.get("window") if c.get("window") == "fit" else tuple(c.get("window", "fit")),
+                set=lambda c, v: c.__setitem__("window", v if v == "fit" else list(v)),
+                desc="applies next time TRACON starts; it never opens bigger than your screen"),
             Row("fullscreen", "Start full screen", choices=options.ONOFF, desc="F11 switches in the game"),
+            Row("dpi", "Windows display scaling", choices=options.DPI,
+                desc="applies next time TRACON starts; pick 'enlarge' if text looks too small"),
             Row("map_detail", "Map detail at start", choices=options.DETAIL),
             Row("chart_backdrop", "Chart backdrop at start", choices=options.ONOFF),
         ]),
@@ -528,6 +537,11 @@ def settings_tabs(cfg, hooks):
             Row("sound", "Sound effects", choices=options.ONOFF),
             Row("voice", "Spoken pilot readbacks", choices=options.ONOFF,
                 desc="text-to-speech; on Ubuntu install espeak-ng"),
+            Row("voice_commands", "Voice commands (hold V to talk)", choices=options.ONOFF,
+                desc="offline speech recognition; a quick tap of V still types V"),
+            Row("voice_send", "After you speak", choices=options.VOICE_SEND),
+            Row("voice_dl", "Voice model (40 MB, once)", "action", action=voice_dl, value_text=lambda c: "Download",
+                desc="also happens by itself the first time you hold V"),
         ]),
         ("Maps & FAA data", [
             Row("chart_override", "Chart backdrop (FAA sectional)", choices=_chart_choices(cfg)),

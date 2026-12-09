@@ -168,8 +168,29 @@ def _tif_from(path):
     return path
 
 
-def build_backdrop(tif_or_zip, center, radius_nm, out_name, px=4096, progress=print):
-    """Re-project the chart onto the game's local grid (equirectangular, NM)."""
+# Backdrop layers: a sharp inner image for zoomed-in work and a wider, lighter one so
+# the chart still fills the scope at full zoom-out (the view reaches ~3.1x radius on a 21:9 screen).
+LAYERS = ((1.15, 4096), (3.2, 2560))      # (half-width as a multiple of the radius, pixels)
+FORMAT = 2                                  # bump when the backdrop layout changes
+
+
+def _save_rgba(rgb, alpha, png):
+    """Save with pygame (Pillow isn't in the packaged builds). Transparent where the chart has no data."""
+    import numpy as np
+    import pygame
+    h, w = alpha.shape
+    surf = pygame.Surface((w, h), pygame.SRCALPHA, 32)
+    px = pygame.surfarray.pixels3d(surf)
+    px[...] = np.transpose(rgb, (1, 0, 2))      # (rows, cols, 3) -> pygame (x, y, 3)
+    del px
+    a = pygame.surfarray.pixels_alpha(surf)
+    a[...] = alpha.T
+    del a
+    pygame.image.save(surf, png)
+
+
+def build_backdrop(tif_or_zip, center, radius_nm, out_name, layers=LAYERS, progress=print):
+    """Re-project the chart onto the game's local grid (equirectangular, NM), one PNG per layer."""
     import numpy as np
     import rasterio
     from rasterio.warp import reproject, Resampling, transform as warp_transform
@@ -177,19 +198,17 @@ def build_backdrop(tif_or_zip, center, radius_nm, out_name, px=4096, progress=pr
 
     tif = _tif_from(tif_or_zip)
     lat0, lon0 = center
-    half = radius_nm * 1.15 * 1852.0          # metres, a little beyond the circle
     # Same maths as tracon.geo.Projection: 60 NM per degree of latitude.
     R = 60 * 1852.0 * 180.0 / 3.141592653589793
     dst_crs = f"+proj=eqc +lat_ts={lat0} +lat_0={lat0} +lon_0={lon0} +x_0=0 +y_0=0 +R={R} +units=m +no_defs"
-    dst_tf = from_bounds(-half, -half, half, half, px, px)
+    os.makedirs(CACHE, exist_ok=True)
+    out = []
     with rasterio.open(tif) as src:
         progress(f"Chart {os.path.basename(tif)}: {src.width}x{src.height}, {src.crs.to_string()[:60]}")
-        # Is the airspace centre on this chart at all?
         xs, ys = warp_transform("EPSG:4326", src.crs, [lon0], [lat0])
         r, c = src.index(xs[0], ys[0])
         if not (0 <= r < src.height and 0 <= c < src.width):
             raise ValueError("The airspace centre is not on this chart - try the neighbouring sectional.")
-        rgb = np.zeros((3, px, px), dtype=np.uint8)
         if src.count >= 3:
             bands = [src.read(i + 1) for i in range(3)]
         else:                                   # palette (8-bit colour map) image
@@ -199,23 +218,39 @@ def build_backdrop(tif_or_zip, center, radius_nm, out_name, px=4096, progress=pr
             for k, v in cmap.items():
                 lut[k] = v[:3]
             bands = [lut[idx][:, :, i] for i in range(3)]
-        for i, band in enumerate(bands):
-            reproject(band, rgb[i], src_transform=src.transform, src_crs=src.crs,
-                      dst_transform=dst_tf, dst_crs=dst_crs, resampling=Resampling.bilinear)
-    os.makedirs(CACHE, exist_ok=True)
-    png = os.path.join(CACHE, f"{out_name}.png")
+        ones = np.full(bands[0].shape, 255, dtype=np.uint8)
+        for n, (mult, px) in enumerate(layers):
+            half = radius_nm * mult * 1852.0
+            dst_tf = from_bounds(-half, -half, half, half, px, px)
+            rgb = np.zeros((3, px, px), dtype=np.uint8)
+            for i, band in enumerate(bands):
+                reproject(band, rgb[i], src_transform=src.transform, src_crs=src.crs,
+                          dst_transform=dst_tf, dst_crs=dst_crs, resampling=Resampling.bilinear)
+            alpha = np.zeros((px, px), dtype=np.uint8)     # 255 where the chart has data, 0 beyond its edge
+            reproject(ones, alpha, src_transform=src.transform, src_crs=src.crs,
+                      dst_transform=dst_tf, dst_crs=dst_crs, resampling=Resampling.nearest)
+            png = os.path.join(CACHE, f"{out_name}_L{n}.png")
+            _save_rgba(np.transpose(rgb, (1, 2, 0)), alpha, png)
+            out.append({"png": png, "half_nm": half / 1852.0})
+            progress(f"Chart layer {n + 1}/{len(layers)} saved: {png}")
+    inner = min(out, key=lambda m: m["half_nm"])
     meta = os.path.join(CACHE, f"{out_name}.json")
-    try:
-        from PIL import Image
-        Image.fromarray(np.transpose(rgb, (1, 2, 0))).save(png)
-    except ImportError:
-        import pygame
-        surf = pygame.surfarray.make_surface(np.transpose(rgb, (2, 1, 0)))
-        pygame.image.save(surf, png)
     with open(meta, "w", encoding="utf-8") as f:
-        json.dump({"png": png, "half_nm": half / 1852.0, "center": [lat0, lon0], "source": os.path.basename(tif)}, f)
-    progress(f"Chart backdrop saved: {png}")
-    return png
+        json.dump({"format": FORMAT, "png": inner["png"], "half_nm": inner["half_nm"], "layers": out,
+                   "radius_nm": radius_nm, "center": [lat0, lon0], "source": os.path.basename(tif)}, f)
+    return inner["png"]
+
+
+def backdrop_layers(m):
+    """[(png, half_nm), ...] widest first. Older single-image backdrops give one layer."""
+    layers = m.get("layers") or [{"png": m["png"], "half_nm": m["half_nm"]}]
+    return sorted(((x["png"], float(x["half_nm"])) for x in layers if os.path.exists(x["png"])),
+                  key=lambda t: -t[1])
+
+
+def backdrop_stale(m, radius_nm):
+    """True if this cached backdrop is too small to fill the scope when zoomed out."""
+    return m.get("format", 1) < FORMAT or max(h for _, h in backdrop_layers(m)) < radius_nm * 3.0 - 1e-6
 
 
 def chart_for(center, override=""):
@@ -247,4 +282,4 @@ def load_backdrop(center):
         m = json.load(f)
     if abs(m["center"][0] - center[0]) > 1e-4 or abs(m["center"][1] - center[1]) > 1e-4:
         return None
-    return m if os.path.exists(m["png"]) else None
+    return m if backdrop_layers(m) else None

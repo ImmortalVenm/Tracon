@@ -11,6 +11,7 @@ from .aircraft import INCOMING, OWNED, HANDED, WAITING
 from .geo import bearing, dist, move
 
 TOP_H, RAIL_W, PANEL_W, CMD_H = 56, 60, 380, 76
+PANEL_MIN = 300                 # the side panel narrows to this on small or portrait screens
 ZOOM_MIN, ZOOM_MAX = 0.8, 6.0
 SEL_H = 196                                  # selected-aircraft section at the bottom of the panel
 BLOCK_W, BLOCK_H = 112, 46
@@ -42,6 +43,13 @@ COMMAND_GROUPS = [
                            ("CVIA", "CVIA", "climb via the departure")]),
     ("Tags", [("DB", "DB1-DB9", "move the data block (keypad layout), DB5 = automatic"),
               ("F10", "F10", "put every data block back to automatic")]),
+    ("Voice (hold V, speak, release)", [
+        ("L", "L270", 'say "American four one two, turn left heading two seven zero"'),
+        ("D", "D40", 'say "descend and maintain four thousand"'),
+        ("S", "S180", 'say "reduce speed to one eight zero"'),
+        ("DCT ", "DCT GVO", 'say "proceed direct golf victor oscar"'),
+        ("ILS ", "ILS 30", 'say "cleared I-L-S runway three zero approach"'),
+        ("ACC", "ACC", 'say "radar contact"; "contact tower" hands off')]),
 ]
 
 HELP = """COMMANDS  (type, then ENTER - callsign optional if an aircraft is selected)
@@ -61,7 +69,7 @@ MOUSE   click target/strip = select   right-click target = accept   buttons on t
         drag a data block = move it (busy traffic)   F10 = put all blocks back to auto
         CTRL+click map = vector selected aircraft toward that point
         SHIFT+click fix = direct to that fix     wheel = zoom    right-drag = pan
-KEYS    TAB next aircraft   UP/DOWN command history   ESC clear
+KEYS    TAB next aircraft   UP/DOWN command history   ESC clear   hold V talk (voice commands)
         F1 help  F3 live traffic  F4 map detail  F9 chart  F5 pause  F6/F7 slower/faster
         F8 sound  HOME reset view  F11 fullscreen  F12 menu
 
@@ -79,11 +87,12 @@ class UI:
         self.sim = sim
         self.cfg = cfg
         self.audio = audio
-        if cfg.get("fullscreen") and pygame.display.get_surface() is not None and \
-                pygame.display.get_surface().get_flags() & pygame.FULLSCREEN:
-            self.screen = pygame.display.get_surface()
+        cur = pygame.display.get_surface()
+        if cur is not None and bool(cur.get_flags() & pygame.FULLSCREEN) == bool(cfg.get("fullscreen")):
+            self.screen = cur                # keep the window the player already has (and its size)
         else:
-            self.screen = pygame.display.set_mode(tuple(cfg.get("window", [1600, 960])), pygame.RESIZABLE)
+            from .display import open_window
+            self.screen = open_window(cfg)
         self.fullscreen = bool(self.screen.get_flags() & pygame.FULLSCREEN)
         from . import __version__
         pygame.display.set_caption(f"TRACON 2026 v{__version__} - " + sim.airspace.name)
@@ -112,18 +121,30 @@ class UI:
                        "airspace": self.detail >= 1, "chart": bool(cfg.get("chart_backdrop", False)),
                        "weather": True, "real": bool(cfg.get("show_real_marker", True))}
         self.chart = None                 # optional FAA sectional backdrop (F9)
-        self._chart_cache = (None, None)
+        self._chart_cache = {}
         self.wx_line = ""
         self._radar_scaled = (None, None)
+        stale = False
         try:
-            from .charts import load_backdrop
+            from .charts import load_backdrop, backdrop_stale
             m = load_backdrop(sim.airspace.center)
             if m:
-                self.chart = (pygame.image.load(m["png"]).convert(), float(m["half_nm"]))
+                self.chart = self._load_chart(m)
+                stale = backdrop_stale(m, sim.airspace.radius)
         except Exception:  # noqa: BLE001 - backdrop is optional
             self.chart = None
         pygame.key.start_text_input()
         pygame.key.set_repeat(350, 35)
+        # Voice commands (hold V). The model loads in the background if it's already downloaded.
+        self.listener, self._ptt_t0, self.voice_note = None, None, None
+        if cfg.get("voice_commands", True):
+            from . import voice
+            if voice.available():
+                self.listener = voice.Listener()
+                if voice.model_ready():
+                    self.listener.prepare()
+        if stale and self.layers["chart"]:
+            self.fetch_chart(rebuild=True)    # older, smaller backdrop: widen it so zoom-out stays covered
 
     # compatibility for code that still reads these
     @property
@@ -133,7 +154,29 @@ class UI:
     # ----------------------------------------------------------------- geometry
     def scope_rect(self):
         w, h = self.screen.get_size()
-        return pygame.Rect(RAIL_W, TOP_H, max(200, w - RAIL_W - PANEL_W), max(200, h - TOP_H - CMD_H))
+        pr = self.panel_rect()
+        if self.portrait():
+            return pygame.Rect(RAIL_W, TOP_H, w - RAIL_W, max(200, pr.top - TOP_H))
+        return pygame.Rect(RAIL_W, TOP_H, max(200, w - RAIL_W - pr.w), max(200, h - TOP_H - CMD_H))
+
+    def portrait(self):
+        """Tall window (a 2-in-1 in tablet mode, turned upright): the panel goes under the scope."""
+        w, h = self.screen.get_size()
+        return h > w * 1.15
+
+    def panel_rect(self):
+        """Strips/Messages/Weather/Commands panel: on the right (380 px, narrower on small screens),
+        or along the bottom in portrait."""
+        w, h = self.screen.get_size()
+        avail = h - TOP_H - CMD_H
+        if self.portrait():
+            ph = int(max(260, min(480, avail * 0.38)))
+            return pygame.Rect(0, h - CMD_H - ph, w, ph)
+        pw = int(max(PANEL_MIN, min(PANEL_W, w - RAIL_W - avail)))
+        return pygame.Rect(w - pw, TOP_H, pw, avail)
+
+    def panel_w(self):
+        return self.panel_rect().w
 
     def scale(self):
         r = self.scope_rect()
@@ -190,7 +233,13 @@ class UI:
         if name == "real":
             self.cfg["show_real_marker"] = self.layers["real"]
 
-    def fetch_chart(self):
+    @staticmethod
+    def _load_chart(m):
+        """Chart layers as [(surface, half_nm), ...], widest first."""
+        from .charts import backdrop_layers
+        return [(pygame.image.load(p).convert_alpha(), h) for p, h in backdrop_layers(m)] or None
+
+    def fetch_chart(self, rebuild=False):
         """First time the chart layer is switched on: download the airport's sectional in the background."""
         from . import charts
         sim = self.sim
@@ -204,7 +253,10 @@ class UI:
         if name is None:
             sim.say("No FAA sectional chart covers this airport", "yellow")
             return
-        sim.say(f"Downloading the {name} sectional for the backdrop - it appears when ready", "cyan")
+        if rebuild:
+            sim.say("Updating the chart backdrop so it fills the scope when zoomed out...", "cyan")
+        else:
+            sim.say(f"Downloading the {name} sectional for the backdrop - it appears when ready", "cyan")
         import threading
 
         def job():
@@ -224,8 +276,8 @@ class UI:
             from .charts import load_backdrop
             m = load_backdrop(self.sim.airspace.center)
             if m:
-                self.chart = (pygame.image.load(m["png"]).convert(), float(m["half_nm"]))
-                self._chart_cache = (None, None)
+                self.chart = self._load_chart(m)
+                self._chart_cache = {}
                 self.layers["chart"] = True
                 self.cfg["chart_backdrop"] = True
                 self.sim.say("Chart backdrop ready", "cyan")
@@ -250,8 +302,20 @@ class UI:
         if self.is_popout_event(ev):
             return
         if ev.type == pygame.TEXTINPUT:
+            if self._ptt_t0 is not None and ev.text in ("v", "V"):
+                return                       # V is held for push-to-talk; a quick tap is typed on release
             if ev.text.isprintable():
                 self.text += ev.text.upper()
+        elif ev.type == pygame.KEYUP and ev.key == pygame.K_v and self._ptt_t0 is not None:
+            self.ptt_release()
+        elif self._ptt_t0 is not None and (ev.type == pygame.WINDOWFOCUSLOST or
+                                           (ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE)):
+            self._ptt_t0 = None               # focus lost (no key-up will come) or Esc: drop the recording
+            self.listener.cancel()
+        elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_v and self.listener is not None \
+                and not (ev.mod & (pygame.KMOD_CTRL | pygame.KMOD_ALT)):
+            if self._ptt_t0 is None:
+                self.ptt_press()
         elif ev.type == pygame.KEYDOWN:
             k = ev.key
             if k in (pygame.K_RETURN, pygame.K_KP_ENTER):
@@ -316,8 +380,10 @@ class UI:
                 if self.fullscreen:
                     self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
                 else:
-                    self.screen = pygame.display.set_mode(tuple(self.cfg.get("window", [1600, 960])),
-                                                          pygame.RESIZABLE)
+                    from .display import open_window
+                    self.screen = open_window(dict(self.cfg, fullscreen=False))
+        elif ev.type == pygame.MULTIGESTURE and ev.num_fingers == 2:
+            self.touch_gesture(ev.x, ev.y, ev.pinched)
         elif ev.type == pygame.MOUSEWHEEL:
             mx, my = pygame.mouse.get_pos()
             if self.scope_rect().collidepoint(mx, my):
@@ -326,7 +392,7 @@ class UI:
                 after = self.to_nm(mx, my)
                 self.pan[0] += before[0] - after[0]
                 self.pan[1] += before[1] - after[1]
-            elif mx > self.screen.get_width() - PANEL_W:
+            elif self.panel_rect().collidepoint(mx, my):
                 if self.tab == "commands":
                     self.cmd_scroll = max(0, self.cmd_scroll - ev.y * 40)
                 else:
@@ -500,6 +566,7 @@ class UI:
         scr.fill(S.BG)
         self.buttons = []
         self._poll_chart()
+        self.poll_voice()
         r = self.scope_rect()
         scr.blit(S.radial_bg(r.size), r.topleft)
         scr.set_clip(r)
@@ -544,13 +611,7 @@ class UI:
             S.rrect(scr, pill, S.GOOD if good else S.ALARM, None, 5)
             S.text(scr, rank, pill.center, S.BG, 11, 700, anchor="center")
             x = pill.right + 14
-            st = sim.stats
-            errs = st["sep_errors"] + st["handoff_errors"] + st["go_arounds"] + st["exits_bad"]
-            for lab, val, col in (("Landed", st["landed"], S.TEXT), ("Departed", st["departed"], S.TEXT),
-                                  ("Errors", errs, S.ALARM_TXT if errs else S.TEXT)):
-                r = S.text(scr, lab, (x, TOP_H // 2), S.MUTED, 12, anchor="midleft")
-                r = S.text(scr, str(val), (r.right + 4, TOP_H // 2), col, 12, 700, anchor="midleft")
-                x = r.right + 12
+        left_end = x
         # right side, built right to left
         rx = w - 16
         speeds = [("pause", None)] + [(f"{n}×", n) for n in (1, 2, 4, 8)]
@@ -595,8 +656,24 @@ class UI:
         else:
             label, dot = "Simulated traffic", S.FAINT
         cw = S.width(label, 12, 500) + 34
-        S.chip(scr, (rx - cw, TOP_H // 2 - 14), label, h=28, dot=dot)
-        rx -= cw + 16
+        if rx - cw > left_end + 8:                # narrow window: leave the traffic chip out
+            S.chip(scr, (rx - cw, TOP_H // 2 - 14), label, h=28, dot=dot)
+            rx -= cw + 16
+        # left: landed / departed / errors, as many as fit (Errors is kept to the last)
+        if sim.mode != "live-watch":
+            st = sim.stats
+            errs = st["sep_errors"] + st["handoff_errors"] + st["go_arounds"] + st["exits_bad"]
+            items = [("Landed", st["landed"], S.TEXT), ("Departed", st["departed"], S.TEXT),
+                     ("Errors", errs, S.ALARM_TXT if errs else S.TEXT)]
+
+            def width(it):
+                return S.width(it[0], 12) + 4 + S.width(str(it[1]), 12, 700) + 12
+            while items and x + sum(width(it) for it in items) > rx - 8:
+                items.pop(0 if len(items) > 1 and items[0][0] != "Errors" else -1)
+            for lab, val, col in items:
+                r = S.text(scr, lab, (x, TOP_H // 2), S.MUTED, 12, anchor="midleft")
+                r = S.text(scr, str(val), (r.right + 4, TOP_H // 2), col, 12, 700, anchor="midleft")
+                x = r.right + 12
         # centre: clock + progress
         cx_left, cx_right = x + 10, rx
         if cx_right - cx_left > 260:
@@ -629,7 +706,7 @@ class UI:
     # ----------------------------------------------------------------- layer rail
     def draw_rail(self):
         scr = self.screen
-        _, h = scr.get_size()
+        h = self.scope_rect().bottom + CMD_H       # the rail runs beside the scope only
         pygame.draw.rect(scr, S.BAR, (0, TOP_H, RAIL_W, h - TOP_H - CMD_H))
         pygame.draw.line(scr, S.LINE, (RAIL_W - 1, TOP_H), (RAIL_W - 1, h - CMD_H))
         mouse = pygame.mouse.get_pos()
@@ -669,6 +746,26 @@ class UI:
             S.rrect(scr, tr, S.CARD, S.CARD_LINE, 6)
             S.text(scr, lab, tr.center, S.TEXT2, 12, 500, anchor="center")
 
+    def touch_gesture(self, nx, ny, pinched):
+        """Two fingers on a touchscreen: pinch to zoom around them, move them together to pan.
+        nx, ny: the fingers' centre as 0-1 of the window (SDL gives normalised touch positions)."""
+        w, h = self.screen.get_size()
+        px, py = nx * w, ny * h
+        now = time.time()
+        prev = getattr(self, "_gesture", None)
+        self._gesture = (px, py, now)
+        if not self.scope_rect().collidepoint(px, py):
+            return
+        before = self.to_nm(px, py)
+        self.zoom = max(ZOOM_MIN, min(ZOOM_MAX, self.zoom * (1 + pinched * 3)))
+        after = self.to_nm(px, py)
+        self.pan[0] += before[0] - after[0]
+        self.pan[1] += before[1] - after[1]
+        if prev and now - prev[2] < 0.25:            # same gesture: follow the fingers
+            s = self.scale()
+            self.pan[0] -= (px - prev[0]) / s
+            self.pan[1] += (py - prev[1]) / s
+
     def reset_view(self):
         self.zoom, self.pan = 1.0, [0.0, 0.0]
 
@@ -676,28 +773,127 @@ class UI:
         self.zoom = max(ZOOM_MIN, min(ZOOM_MAX, self.zoom * f))
 
     # ----------------------------------------------------------------- scope
+    # ----------------------------------------------------------------- voice
+    def ptt_press(self):
+        """V went down: start recording straight away so the first word isn't lost."""
+        self._ptt_t0 = time.time()
+        L = self.listener
+        if L.model is None:
+            L.prepare()                       # downloads/loads in the background; this press can't be used
+        else:
+            L.start()
+
+    def ptt_release(self):
+        from . import voice
+        held = time.time() - self._ptt_t0
+        self._ptt_t0 = None
+        L = self.listener
+        if held < voice.TAP_SECS:             # just a tap: type the letter V as before
+            L.cancel()
+            self.text += "V"
+            return
+        if L.model is None:
+            L.cancel()
+            self.voice_note = (time.time(), "warn", L.message or "Voice model is loading...", "")
+            return
+        L.stop(voice.vocabulary(self.sim))
+
+    def poll_voice(self):
+        L = self.listener
+        if L is None:
+            return
+        if self._ptt_t0 is not None and time.time() - self._ptt_t0 > 20:
+            self.ptt_release()                # a stuck key: stop after 20 seconds
+        heard = L.result()
+        if heard is None:
+            return
+        from . import commands, voice
+        sim = self.sim
+        if not heard.strip():
+            self.voice_note = (time.time(), "warn", "Didn't catch that - hold V a little longer and try again", "")
+            return
+        cmd, unknown = voice.translate(sim, heard)
+        if not cmd:
+            self.voice_note = (time.time(), "warn", f'Heard "{heard}" - no command in it', "")
+            return
+        try:
+            commands.parse(sim, cmd, sim.selected)
+        except commands.CommandError as e:
+            self.text = cmd                   # leave it in the box to fix by hand
+            self.voice_note = (time.time(), "warn", f'Heard "{heard}" - {e}', cmd)
+            return
+        self.voice_note = (time.time(), "ok", f'Heard "{heard}"', cmd)
+        if self.cfg.get("voice_send", "send") == "enter":
+            self.text = cmd
+        else:
+            sim.command(cmd)
+            self.history.append(cmd)
+            self.hist_i = len(self.history)
+            self.text = ""
+
+    def voice_line(self):
+        """What the command bar's second row should say about voice, or None."""
+        L = self.listener
+        if L is None:
+            return None
+        if self._ptt_t0 is not None and L.status == "recording":
+            return ("rec", "Listening... release V to send", "")
+        if L.status == "thinking":
+            return ("busy", "Working out what you said...", "")
+        if L.status in ("downloading", "loading") and self._ptt_t0 is not None:
+            return ("busy", L.message or "Getting voice ready...", "")
+        if L.status == "error" and self._ptt_t0 is not None:
+            return ("warn", L.message, "")
+        if self.voice_note and time.time() - self.voice_note[0] < 6:
+            return self.voice_note[1:]
+        return None
+
     def draw_chart(self):
-        img, half = self.chart
+        """Draw the sectional: the wide layer first, then sharper layers on top once zoomed in enough
+        that the wide one would look blurry. Areas the chart doesn't cover stay transparent."""
         r = self.scope_rect()
+        s = self.scale()
         key = (round(self.zoom, 4), round(self.pan[0], 3), round(self.pan[1], 3), r.size)
-        if self._chart_cache[0] != key:
-            x0, y0 = self.to_px(-half, half)
-            x1, y1 = self.to_px(half, -half)
-            sw, sh = img.get_size()
-            fx, fy = sw / max(1, x1 - x0), sh / max(1, y1 - y0)
-            vx0, vy0 = max(r.left, x0), max(r.top, y0)
-            vx1, vy1 = min(r.right, x1), min(r.bottom, y1)
-            if vx1 <= vx0 or vy1 <= vy0:
-                self._chart_cache = (key, None)
-                return
-            src = pygame.Rect(int((vx0 - x0) * fx), int((vy0 - y0) * fy),
-                              max(1, int((vx1 - vx0) * fx)), max(1, int((vy1 - vy0) * fy))).clip(img.get_rect())
-            part = pygame.transform.smoothscale(img.subsurface(src), (vx1 - vx0, vy1 - vy0))
-            part.fill((58, 64, 78), special_flags=pygame.BLEND_MULT)
-            self._chart_cache = (key, (part, (vx0, vy0)))
-        cached = self._chart_cache[1]
-        if cached:
-            self.screen.blit(*cached)
+        prev_density = None
+        for i, (img, half) in enumerate(self.chart):
+            density = img.get_width() / (2 * half)          # image pixels per NM
+            if prev_density is not None and s <= prev_density:
+                break                                       # the wider layer is already sharp enough here
+            prev_density = density
+            if self._chart_cache.get(i, (None,))[0] != key:
+                self._chart_cache[i] = (key, self._chart_piece(img, half, r))
+            piece = self._chart_cache[i][1]
+            if piece:
+                self.screen.blit(*piece)
+
+    def _chart_piece(self, img, half, r):
+        """The part of one chart layer that's on screen, scaled and dimmed, with its exact screen position."""
+        sw, sh = img.get_size()
+        s = self.scale()
+        # Screen position of the image's top-left corner (floats, no rounding yet).
+        ox = r.centerx + (-half - self.pan[0]) * s
+        oy = r.centery - (half - self.pan[1]) * s
+        k = (2 * half * s) / sw                             # screen pixels per image pixel
+        # Visible screen rect -> image pixels, clamped to the image.
+        ix0 = max(0, int((r.left - ox) / k))
+        iy0 = max(0, int((r.top - oy) / k))
+        ix1 = min(sw, int((r.right - ox) / k) + 1)
+        iy1 = min(sh, int((r.bottom - oy) / k) + 1)
+        if ix1 <= ix0 or iy1 <= iy0:
+            return None
+        # Back to screen from the clamped image rect, so the piece lands exactly where it belongs.
+        dx0, dy0 = round(ox + ix0 * k), round(oy + iy0 * k)
+        dx1, dy1 = round(ox + ix1 * k), round(oy + iy1 * k)
+        if dx1 <= dx0 or dy1 <= dy0:
+            return None
+        part = pygame.transform.smoothscale(img.subsurface((ix0, iy0, ix1 - ix0, iy1 - iy0)),
+                                            (dx1 - dx0, dy1 - dy0))
+        part.fill((58, 64, 78), special_flags=pygame.BLEND_RGB_MULT)
+        # The scope is clipped by the caller's clip rect; keep only the on-screen part.
+        vis = pygame.Rect(dx0, dy0, dx1 - dx0, dy1 - dy0).clip(r)
+        if vis.w <= 0 or vis.h <= 0:
+            return None
+        return part.subsurface((vis.x - dx0, vis.y - dy0, vis.w, vis.h)).copy(), vis.topleft
 
     def draw_map(self):
         sp, scr, sim = self.sim.airspace, self.screen, self.sim
@@ -1091,16 +1287,20 @@ class UI:
     def draw_panel(self):
         scr, sim = self.screen, self.sim
         w, h = scr.get_size()
-        x0 = w - PANEL_W
-        bottom = h - CMD_H
-        pygame.draw.rect(scr, S.BAR, (x0, TOP_H, PANEL_W, bottom - TOP_H))
-        pygame.draw.line(scr, S.LINE, (x0, TOP_H), (x0, bottom))
+        pr = self.panel_rect()
+        pw, x0, top, bottom = pr.w, pr.x, pr.y, pr.bottom
+        pygame.draw.rect(scr, S.BAR, pr)
+        if self.portrait():
+            pygame.draw.line(scr, S.LINE, (x0, top), (pr.right, top))
+        else:
+            pygame.draw.line(scr, S.LINE, (x0, top), (x0, bottom))
         # tabs
         x = x0 + 12
-        ty = TOP_H + 4
-        for key, label in (("strips", "Strips"), ("messages", "Messages"), ("weather", "Weather"),
-                           ("commands", "Commands")):
-            tw = S.width(label, 13, 600) + 20
+        ty = top + 4
+        tabs = (("strips", "Strips"), ("messages", "Messages"), ("weather", "Weather"), ("commands", "Commands"))
+        pad = max(8, min(20, (pw - 24 - 12 - sum(S.width(lab, 13, 600) for _, lab in tabs)) // len(tabs)))
+        for key, label in tabs:
+            tw = S.width(label, 13, 600) + pad
             r = pygame.Rect(x, ty, tw, 36)
             on = self.tab == key
             S.text(scr, label, r.center, S.TEXT if on else S.MUTED, 13, 600 if on else 500, anchor="center")
@@ -1108,10 +1308,10 @@ class UI:
                 pygame.draw.line(scr, S.ACCENT, (r.x, r.bottom - 1), (r.right, r.bottom - 1), 2)
             self.buttons.append((r, lambda k=key: setattr(self, "tab", k)))
             x += tw + 4
-        pygame.draw.line(scr, S.LINE, (x0, ty + 37), (w, ty + 37))
+        pygame.draw.line(scr, S.LINE, (x0, ty + 37), (pr.right, ty + 37))
         sel = sim.selected if sim.selected is not None and not sim.selected.live else None
         sel_h = SEL_H if sel else 0
-        area = pygame.Rect(x0 + 12, ty + 46, PANEL_W - 24, bottom - sel_h - (ty + 46) - 8)
+        area = pygame.Rect(x0 + 12, ty + 46, pw - 24, bottom - sel_h - (ty + 46) - 8)
         self.strip_rects = []
         scr.set_clip(area.inflate(4, 0))
         if self.tab == "strips":
@@ -1124,7 +1324,7 @@ class UI:
             self._draw_weather_tab(area)
         scr.set_clip(None)
         if sel:
-            self._draw_selected(pygame.Rect(x0, bottom - SEL_H, PANEL_W, SEL_H), sel)
+            self._draw_selected(pygame.Rect(x0, bottom - SEL_H, pw, SEL_H), sel)
 
     def _section(self, x, y, label, col):
         S.text(self.screen, label, (x, y), col, 11, 600)
@@ -1376,7 +1576,10 @@ class UI:
             self.close_popout()
             return
         try:
-            self.popout = pygame.Window("TRACON 2026 - Commands", (440, 760), resizable=True)
+            from .display import desktop_size
+            dh = desktop_size()[1]
+            self.popout = pygame.Window("TRACON 2026 - Commands", (440, max(400, min(760, dh - 120))),
+                                        resizable=True)
             try:
                 self.popout.always_on_top = True
             except Exception:  # noqa: BLE001 - not every desktop supports it
@@ -1687,7 +1890,7 @@ class UI:
         r = pygame.Rect(0, h - CMD_H, w, CMD_H)
         pygame.draw.rect(scr, S.BAR, r)
         pygame.draw.line(scr, S.LINE, r.topleft, r.topright)
-        right_w = 360
+        right_w = min(PANEL_W, self.panel_w()) - 20
         field = pygame.Rect(16, r.y + 8, w - 32 - right_w - 14, 36)
         S.rrect(scr, field, S.FIELD, S.FIELD_LINE, 9)
         S.text(scr, "›", (field.x + 12, field.centery), S.ACCENT, 16, mono=True, anchor="midleft")
@@ -1696,19 +1899,38 @@ class UI:
         shown = self.text if self.text else ""
         xx = field.x + 30
         if not shown and sel is not None and not sel.live:
-            S.text(scr, f"{sel.callsign} selected - type a command, e.g. H270 D50 S210", (xx, field.centery),
+            how = "type a command (or hold V and say it)" if self.listener else "type a command"
+            S.text(scr, S.fit(f"{sel.callsign} selected - {how}, e.g. H270 D50 S210", field.right - 110 - xx, 14, mono=True),
+                   (xx, field.centery),
                    S.FAINT, 14, mono=True, anchor="midleft")
         else:
             rr = S.text(scr, S.fit(shown, field.w - 160, 14, mono=True) + cursor, (xx, field.centery), S.TEXT, 14,
                         mono=True, anchor="midleft")
             if not shown:
-                S.text(scr, "TAB selects the next aircraft · F1 commands", (rr.right + 8, field.centery), S.FAINT, 13,
-                       anchor="midleft")
+                hint = "TAB selects the next aircraft · F1 commands" + (" · hold V to talk" if self.listener else "")
+                S.text(scr, S.fit(hint, field.right - 110 - (rr.right + 8), 13), (rr.right + 8, field.centery),
+                       S.FAINT, 13, anchor="midleft")
         S.text(scr, "Enter to send", (field.right - 12, field.centery), S.MUTED, 11, anchor="midright")
         y2 = field.bottom + 8
         x = 16
         pv = self.preview()
-        if pv and pv[0] == "err":
+        vl = self.voice_line()
+        if vl:
+            kind, msg, cmd = vl
+            if kind == "rec":
+                pulse = 0.5 + 0.5 * abs(((time.time() * 2) % 2) - 1)
+                pygame.draw.circle(scr, (int(200 + 55 * pulse), 60, 60), (x + 6, y2 + 10), 6)
+                x += 18
+                lv = pygame.Rect(x, y2 + 6, 90, 8)
+                pygame.draw.rect(scr, S.FIELD_LINE, lv, border_radius=4)
+                pygame.draw.rect(scr, S.ACCENT, (lv.x, lv.y, int(lv.w * self.listener.level), lv.h), border_radius=4)
+                x = lv.right + 10
+            col = {"rec": S.TEXT, "busy": S.TEXT2, "ok": S.TEXT2, "warn": S.ALARM_TXT}[kind]
+            x = S.text(scr, S.fit(msg, field.w - 300, 12), (x, y2 + 2), col, 12).right + 10
+            if cmd:
+                x = S.text(scr, "Reads as:", (x, y2 + 2), S.TEXT2, 12).right + 8
+                S.chip(scr, (x, y2), cmd, col=S.ACCENT, h=20, size=11, mono=True)
+        elif pv and pv[0] == "err":
             S.text(scr, "?? " + pv[1], (x, y2 + 2), S.ALARM_TXT, 12)
         else:
             if pv:

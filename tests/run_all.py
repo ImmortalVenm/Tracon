@@ -5,6 +5,9 @@
 3. every screen draws (hidden display)
 4. a sector can be built around any US airport
 5. v1.4: chart picker, METAR decoding, live aircraft following their real path, menus, Commands panel
+6. v1.5: the chart backdrop fills the scope at full zoom-out and stays lined up at every zoom
+7. v1.5: voice commands - spoken ATC phrases become commands; hold V to talk, tap V to type V
+8. v1.5: the window fits small / scaled / portrait screens, and two-finger touch zooms and pans
 Exits non-zero if anything fails.
 """
 import os
@@ -315,12 +318,228 @@ def test_v14():
         check("menus / Commands panel", False, "crashed")
 
 
+def test_v15_chart():
+    print("6. v1.5 chart backdrop")
+    import json
+    import pygame
+    from tracon import charts
+    from tracon.ui import UI, ZOOM_MIN
+    try:
+        charts.CACHE = tempfile.mkdtemp()
+        cfg = cfg_for(airspace="central_coast", chart_backdrop=True)
+        sim, _ = build(cfg)
+        rad = sim.airspace.radius
+        mark = (12.0, -7.0)                       # a spot away from airports and range rings
+        layers = []
+        for n, (mult, px) in enumerate(charts.LAYERS):
+            half = rad * mult
+            img = pygame.Surface((px // 4, px // 4), pygame.SRCALPHA, 32)
+            img.fill((40, 200, 40, 255))
+            k = img.get_width() / (2 * half)       # image px per NM
+            size = max(3, int(k))                  # a 1 NM red square
+            img.fill((255, 0, 0, 255), (int((mark[0] + half) * k) - size // 2, int((half - mark[1]) * k) - size // 2, size, size))
+            path = os.path.join(charts.CACHE, f"t_L{n}.png")
+            pygame.image.save(img, path)
+            layers.append({"png": path, "half_nm": half})
+        name = charts.backdrop_name(sim.airspace.center)
+        with open(os.path.join(charts.CACHE, name + ".json"), "w") as f:
+            json.dump({"format": charts.FORMAT, "png": layers[0]["png"], "half_nm": layers[0]["half_nm"],
+                       "layers": layers, "center": list(sim.airspace.center)}, f)
+        m = charts.load_backdrop(sim.airspace.center)
+        check("new backdrop is not stale", m is not None and not charts.backdrop_stale(m, rad), "")
+        old = dict(m, format=1, layers=None)
+        check("v1.4 backdrop is rebuilt", charts.backdrop_stale(old, rad), "")
+        for size in ((1600, 960), (2560, 1080)):
+            pygame.display.set_mode(size)
+            ui = UI(sim, cfg, None)
+            for k in ui.layers:
+                ui.layers[k] = k == "chart"
+            ui.zoom, ui.pan = ZOOM_MIN, [0.0, 0.0]
+            ui.draw()
+            r = ui.scope_rect()
+            corners = [ui.screen.get_at(p) for p in ((r.left + 3, r.top + 3), (r.right - 4, r.top + 3),
+                                                       (r.left + 3, r.bottom - 4), (r.right - 4, r.bottom - 4))]
+            check(f"chart fills scope corners at full zoom-out {size[0]}x{size[1]}",
+                  all(c.g > c.r and c.g > c.b and c.g > 20 for c in corners), str([tuple(c)[:3] for c in corners]))
+        for z in (ZOOM_MIN, 1.6, 4.0):
+            ui.zoom = z
+            ui.draw()
+            x, y = ui.to_px(*mark)
+            c = ui.screen.get_at((x, y))
+            check(f"chart lined up at zoom {z}", c.r > c.g and c.r > 20, f"{tuple(c)[:3]} at {x},{y}")
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        check("chart backdrop", False, "crashed")
+
+
+def test_v15_voice():
+    print("7. v1.5 voice commands")
+    import time as _t
+    import pygame
+    from tracon import voice, commands
+    from tracon.ui import UI
+    try:
+        cfg = cfg_for(airspace="central_coast", voice_commands=True, voice_send="send")
+        sim, _ = build(cfg)
+        for _ in range(3000):
+            sim.update(1.0)
+            live = [a for a in sim.aircraft if a.state != "DONE" and not a.live]
+            if len(live) >= 2 and any(x.state == "INCOMING" for x in live):
+                break
+        a = next(x for x in live if x.state == "INCOMING")      # an airborne handoff
+        cs = a.callsign
+        say = " ".join(voice.callsign_phrases(cs)[0])
+        sim.selected = a
+        for spoken, want in ((f"{say} turn left heading two seven zero", f"{cs} L270"),
+                             (f"{say}, turn right heading zero niner zero", f"{cs} R090"),
+                             ("descend and maintain four thousand", "D40"),
+                             ("climb and maintain eleven thousand five hundred", "C115"),
+                             ("reduce speed to one eight zero", "S180"),
+                             ("maintain two one zero knots", "S210"),
+                             ("proceed direct golf victor oscar", "DCT GVO"),
+                             ("cleared i l s runway three zero approach", "ILS 30"),
+                             ("radar contact", "ACC"), ("contact tower", "HO"), ("go around", "GA"),
+                             (f"{say} turn left heading two four zero descend and maintain five thousand",
+                              f"{cs} L240 D50")):
+            got, _ = voice.translate(sim, spoken)
+            check(f"voice: {spoken[:48]}", got == want, got)
+        # real mishearings from the speech test (espeak-ng voice -> Vosk)
+        cs_say = voice.callsign_phrases(cs)[0]
+        name = [w for w in cs_say if w not in voice.NUMBER_WORDS]
+        same_airline = [x for x in live if voice.callsign_phrases(x.callsign)[0][:len(name)] == name]
+        if len(same_airline) == 1:
+            got, _ = voice.translate(sim, " ".join(name) + " six zero sixteen right heading one two zero")
+            check("airline name alone is enough when it's the only one", got == f"{cs} R120", got)
+        got, _ = voice.translate(sim, "cleared niner left runway three zero approach")
+        check("misheard approach type still clears runway 30", got == "APP 30", got)
+        check("rare number words left out", "sixteen" not in voice.base_vocabulary(), "")
+        bad = []
+        for x in live:
+            for ph in voice.callsign_phrases(x.callsign):
+                got, _ = voice.translate(sim, " ".join(ph) + " expedite")
+                if got != x.callsign + " X":
+                    bad.append((ph, got))
+        check("every way of saying each callsign finds it", not bad, str(bad[:2]))
+        vocab = voice.vocabulary(sim)
+        check("recogniser word list", "heading" in vocab and all(w == w.lower() for w in vocab), f"{len(vocab)} words")
+
+        class FakeListener:                      # stands in for the microphone + Vosk
+            model, status, message, level = object(), "ready", "", 0.4
+
+            def __init__(self, text):
+                self.text, self._r, self.started, self.cancelled = text, None, 0, 0
+
+            def prepare(self):
+                pass
+
+            def start(self):
+                self.started += 1
+                self.status = "recording"
+                return True
+
+            def cancel(self):
+                self.cancelled += 1
+                self.status = "ready"
+
+            def stop(self, vocab):
+                self._r, self.status = self.text, "ready"
+
+            def result(self):
+                r, self._r = self._r, None
+                return r
+        pygame.display.set_mode((1600, 960))
+        ui = UI(sim, cfg, None)
+        ui.listener = FakeListener(f"{say} turn right heading one two zero")
+        ui.text = ""
+        # quick tap types V
+        ui.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_v, mod=0))
+        ui.handle(pygame.event.Event(pygame.TEXTINPUT, text="v"))
+        ui.handle(pygame.event.Event(pygame.KEYUP, key=pygame.K_v, mod=0))
+        check("tap V types V", ui.text == "V" and ui.listener.cancelled == 1, repr(ui.text))
+        ui.text = ""
+        sim.command(f"{cs} ACC")                  # take the handoff first, as a player would
+        # hold V, speak, release
+        ui.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_v, mod=0))
+        ui.handle(pygame.event.Event(pygame.TEXTINPUT, text="v"))
+        ui.draw()
+        rec = ui.voice_line()
+        ui._ptt_t0 -= 1.0
+        ui.handle(pygame.event.Event(pygame.KEYUP, key=pygame.K_v, mod=0))
+        ui.draw()
+        check("hold V shows Listening", rec is not None and rec[0] == "rec", str(rec))
+        check("spoken command is sent", ui.text == "" and a.tgt_hdg == 120 and ui.history[-1] == f"{cs} R120",
+              f"hdg {a.tgt_hdg}, history {ui.history[-1:]}")
+        check("voice note shows what was heard", ui.voice_line() and ui.voice_line()[0] == "ok", str(ui.voice_line()))
+        # wait-for-Enter mode puts it in the box instead
+        cfg["voice_send"] = "enter"
+        ui.listener.text = "descend and maintain three thousand"
+        ui.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_v, mod=0))
+        ui._ptt_t0 -= 1.0
+        ui.handle(pygame.event.Event(pygame.KEYUP, key=pygame.K_v, mod=0))
+        ui.draw()
+        check("wait-for-Enter leaves it in the box", ui.text == "D30", repr(ui.text))
+        # nonsense is not sent
+        cfg["voice_send"] = "send"
+        ui.text = ""
+        ui.listener.text = "good morning everybody"
+        ui.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_v, mod=0))
+        ui._ptt_t0 -= 1.0
+        ui.handle(pygame.event.Event(pygame.KEYUP, key=pygame.K_v, mod=0))
+        ui.draw()
+        check("no command heard -> nothing sent", ui.text == "" and ui.voice_line()[0] == "warn", str(ui.voice_line()))
+        # Esc while holding V drops the recording
+        ui.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_v, mod=0))
+        ui.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+        check("Esc cancels a recording", ui._ptt_t0 is None, "")
+        del commands, _t
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        check("voice commands", False, "crashed")
+
+
+def test_v15_screens():
+    print("8. v1.5 screen sizes and touch")
+    import pygame
+    from tracon import display
+    from tracon.ui import UI
+    try:
+        check("1600x960 fits a 125% laptop (1536x864)", display.fit_size((1600, 960), (1536, 864)) == (1520, 768), "")
+        check("'fit' fills a 1920x1080 screen", display.fit_size(display.wanted({"window": "fit"}), (1920, 1080))
+              == (1904, 984), "")
+        check("a small window is left alone", display.fit_size((1280, 720), (1920, 1080)) == (1280, 720), "")
+        cfg = cfg_for(airspace="central_coast")
+        sim, _ = build(cfg)
+        for size in ((1024, 768), (1280, 720), (1920, 1080), (800, 1232)):
+            pygame.display.set_mode(size)
+            ui = UI(sim, cfg, None)
+            ui.draw()
+            sr, pr = ui.scope_rect(), ui.panel_rect()
+            ok = ui.screen.get_size() == size and not sr.colliderect(pr) and pr.right <= size[0] \
+                and pr.bottom <= size[1] and sr.w >= 300 and sr.h >= 300
+            check(f"game screen uses the whole {size[0]}x{size[1]} window", ok,
+                  f"scope {tuple(sr)} panel {tuple(pr)} portrait={ui.portrait()}")
+        r = ui.scope_rect()
+        w, h = ui.screen.get_size()
+        before = ui.to_nm(r.centerx, r.centery)
+        for _ in range(5):
+            ui.handle(pygame.event.Event(pygame.MULTIGESTURE, touch_id=0, x=r.centerx / w, y=r.centery / h,
+                                         rotated=0.0, pinched=0.05, num_fingers=2))
+        after = ui.to_nm(r.centerx, r.centery)
+        check("pinch zooms around the fingers", ui.zoom > 1.5 and abs(before[0] - after[0]) < 0.01, f"{ui.zoom:.2f}")
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        check("screen sizes", False, "crashed")
+
+
 if __name__ == "__main__":
     test_sectors()
     test_lessons()
     test_screens()
     test_sector_builder()
     test_v14()
+    test_v15_chart()
+    test_v15_voice()
+    test_v15_screens()
     print()
     if FAILS:
         print(f"{len(FAILS)} FAILED: {', '.join(FAILS)}")

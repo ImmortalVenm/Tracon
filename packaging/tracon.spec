@@ -27,7 +27,9 @@ hiddenimports = []
 # Optional extras: bundled when installed in the build environment.
 #   rasterio + numpy -> FAA sectional chart backdrop (menu key C)
 #   pyttsx3          -> spoken pilot readbacks ("voice": true)
-for pkg in ("rasterio", "pyttsx3"):
+#   vosk             -> voice commands (speech recognition, its native libvosk)
+#   _sounddevice_data-> PortAudio for the microphone (Windows/macOS wheels; Ubuntu uses libportaudio2)
+for pkg in ("rasterio", "pyttsx3", "vosk", "_sounddevice_data"):
     try:
         __import__(pkg)
     except ImportError:
@@ -38,6 +40,12 @@ for pkg in ("rasterio", "pyttsx3"):
     binaries += b
     hiddenimports += h
     print(f"[tracon.spec] bundling {pkg}")
+try:
+    import sounddevice  # noqa: F401
+    hiddenimports += ["sounddevice", "_cffi_backend"]
+    print("[tracon.spec] bundling sounddevice")
+except Exception as e:  # noqa: BLE001 - no PortAudio on this build machine
+    print(f"[tracon.spec] sounddevice not usable here ({e}) - skipping")
 
 a = Analysis(
     [os.path.join(ROOT, "main.py")],
