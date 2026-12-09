@@ -245,41 +245,53 @@ def _read_rgb(src):
     return [lut[idx][:, :, i] for i in range(3)]
 
 
-def find_panels(bands, transform=None, progress=None, min_km2=12.0, fill=0.55):
-    """Printed panels inside the map body (legend, notes, the 'Los Angeles Sectional' title block, ...):
-    large, mostly rectangular areas of plain white paper. Map land and water are always tinted, never
-    paper white. Works on a thinned copy so it's quick. Returns [(row0, col0, row1, col1)] in full-size
-    pixel rows/columns."""
+def hide_sea_panels(bands, inside, transform=None, progress=None, min_km2=15.0, fill=0.5):
+    """Sectionals print their legend, notes and title block over open ocean inside the map body.
+    Find large, mostly-filled areas of paper white (255, 255, 255) inside the map body and, where the
+    area around them is ocean, paint them over with the ocean colour. White boxes on land (airspace notes)
+    are left alone. Measured on the Los Angeles sectional: ocean (216, 232, 246), legend (255, 255, 255).
+    Works on a thinned copy for speed; edits `bands` in place. Returns how many panels were hidden."""
     import numpy as np
     from rasterio import features
     from affine import Affine
     h, w = bands[0].shape
     step = max(1, int(round(min(h, w) / 1600)))
-    r, g, b = (x[::step, ::step].astype(np.int16) for x in bands)
-    white = (r > 236) & (g > 236) & (b > 236) & ((np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)) < 14)
-    px_km = None
-    if transform is not None:
-        px_km = abs(transform.a) / 1000.0
-    min_px = (min_km2 / (px_km * px_km)) if px_km else (h * w) * 0.002
-    out = []
-    for geom, v in features.shapes(white.astype(np.uint8), mask=white, transform=Affine.scale(step)):
+    r, g, b = (x[::step, ::step] for x in bands)
+    ins = inside[::step, ::step] > 0
+    white = (r >= 250) & (g >= 250) & (b >= 250) & ins
+    px_km = abs(transform.a) / 1000.0 if transform is not None else None
+    min_px = (min_km2 / (px_km * px_km)) if px_km else h * w * 0.002
+    n = 0
+    for geom, _ in features.shapes(white.astype(np.uint8), mask=white, transform=Affine.scale(step)):
         ring = geom["coordinates"][0]
-        xs = [p[0] for p in ring]
-        ys = [p[1] for p in ring]
+        xs, ys = [p[0] for p in ring], [p[1] for p in ring]
         area = 0.5 * abs(sum(xs[i] * ys[i + 1] - xs[i + 1] * ys[i] for i in range(len(ring) - 1)))
-        if area < min_px:
+        c0, c1, r0, r1 = int(min(xs)), int(max(xs)), int(min(ys)), int(max(ys))
+        box = max(1, (c1 - c0) * (r1 - r0))
+        if area < min_px or area / box < fill:
             continue
-        c0, c1, r0, r1 = min(xs), max(xs), min(ys), max(ys)
-        box = (c1 - c0) * (r1 - r0)
-        if box <= 0 or area / box < fill:
+        # what's just around the box (inside the map body only)?
+        pad = 6 * step
+        R0, R1, C0, C1 = max(0, r0 - pad), min(h, r1 + pad), max(0, c0 - pad), min(w, c1 + pad)
+        sl = (slice(R0 // step, R1 // step), slice(C0 // step, C1 // step))
+        inner = np.zeros(ins[sl].shape, bool)
+        inner[(r0 - R0) // step:(r1 - R0) // step, (c0 - C0) // step:(c1 - C0) // step] = True
+        around = ins[sl] & ~inner
+        if around.sum() < 20:
             continue
-        pad = 3 * step
-        out.append((max(0, int(r0) - pad), max(0, int(c0) - pad), min(h, int(r1) + pad), min(w, int(c1) + pad)))
+        cols = np.stack([r[sl][around], g[sl][around], b[sl][around]], axis=1)
+        sea = (cols[:, 2].astype(int) >= 230) & (cols[:, 2].astype(int) - cols[:, 0].astype(int) >= 18)
+        if sea.mean() < 0.35:
+            continue                              # on land: a note box, keep it
+        colour = np.median(cols[sea], axis=0).astype(np.uint8)
+        region = inside[r0:r1, c0:c1] > 0
+        for k in range(3):
+            bands[k][r0:r1, c0:c1][region] = colour[k]
+        n += 1
         if progress:
             km2 = area * px_km * px_km if px_km else 0
-            progress(f"  printed panel cut: rows {int(r0)}-{int(r1)}, cols {int(c0)}-{int(c1)} "
-                     f"({km2:.0f} km2, {area / box:.0%} filled)")
-    return out
+            progress(f"  printed panel over the sea hidden: rows {r0}-{r1}, cols {c0}-{c1} ({km2:.0f} km2)")
+    return n
 
 
 def build_backdrop(sources, center, radius_nm, out_name, layers=LAYERS, progress=print, joined=False):
@@ -325,6 +337,7 @@ def build_backdrop(sources, center, radius_nm, out_name, layers=LAYERS, progress
                                        invert=True)
                 valid = inside.astype(np.uint8) * 255
                 del inside
+                hide_sea_panels(bands, valid, src.transform, progress)
             else:
                 valid = np.full((src.height, src.width), 255, dtype=np.uint8)
                 progress("  (unknown chart: its printed margin can't be trimmed)")
