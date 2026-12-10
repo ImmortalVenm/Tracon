@@ -8,6 +8,7 @@
 6. v1.5: the chart backdrop fills the scope at full zoom-out and stays lined up at every zoom
 7. v1.5: voice commands - spoken ATC phrases become commands; hold V to talk, tap V to type V
 8. v1.5: the window fits small / scaled / portrait screens, and two-finger touch zooms and pans
+9. v1.5.1: charts are cut to their map (no printed margin), fade or join neighbours; touch keyboard
 Exits non-zero if anything fails.
 """
 import os
@@ -326,7 +327,7 @@ def test_v15_chart():
     from tracon.ui import UI, ZOOM_MIN
     try:
         charts.CACHE = tempfile.mkdtemp()
-        cfg = cfg_for(airspace="central_coast", chart_backdrop=True)
+        cfg = cfg_for(airspace="central_coast", chart_backdrop=True, chart_edge="join")   # no fade: test coverage
         sim, _ = build(cfg)
         rad = sim.airspace.radius
         mark = (12.0, -7.0)                       # a spot away from airports and range rings
@@ -344,9 +345,9 @@ def test_v15_chart():
         name = charts.backdrop_name(sim.airspace.center)
         with open(os.path.join(charts.CACHE, name + ".json"), "w") as f:
             json.dump({"format": charts.FORMAT, "png": layers[0]["png"], "half_nm": layers[0]["half_nm"],
-                       "layers": layers, "center": list(sim.airspace.center)}, f)
+                       "layers": layers, "center": list(sim.airspace.center), "joined": True}, f)
         m = charts.load_backdrop(sim.airspace.center)
-        check("new backdrop is not stale", m is not None and not charts.backdrop_stale(m, rad), "")
+        check("new backdrop is not stale", m is not None and not charts.backdrop_stale(m, rad, True), "")
         old = dict(m, format=1, layers=None)
         check("v1.4 backdrop is rebuilt", charts.backdrop_stale(old, rad), "")
         for size in ((1600, 960), (2560, 1080)):
@@ -531,6 +532,70 @@ def test_v15_screens():
         check("screen sizes", False, "crashed")
 
 
+def test_v151():
+    print("9. v1.5.1 chart edges and touch keyboard")
+    import pygame
+    from tracon import charts, osk
+    from tracon.ui import UI
+    try:
+        ring = charts.neatline("Los Angeles")
+        lats = [p[0] for p in ring]
+        lons = [p[1] for p in ring]
+        check("Los Angeles map body from the FAA corner table", 32.0 < min(lats) < 32.05 and 36.0 < max(lats) < 36.1
+              and -122.0 < min(lons) < -121.95 and -114.6 < max(lons) < -114.5,
+              f"{min(lats):.3f}-{max(lats):.3f}N {min(lons):.3f}-{max(lons):.3f}")
+        check("charts named from their file", charts._name_from_path("x/Los_Angeles_20261029.zip") == "Los Angeles"
+              and charts._name_from_path("San Francisco.tif") == "San Francisco", "")
+        near = charts.charts_around((34.9, -120.46), 55 * 3.2, "Los Angeles")
+        check("neighbours of Santa Maria", near[0] == "Los Angeles" and "San Francisco" in near, str(near))
+        m = {"format": charts.FORMAT, "png": __file__, "half_nm": 200, "layers": [{"png": __file__, "half_nm": 200}],
+             "joined": False}
+        check("changing to 'join' rebuilds the chart", charts.backdrop_stale(m, 55, True)
+              and not charts.backdrop_stale(m, 55, False), "")
+        check("v1.5.0 charts (margin not trimmed) rebuild", charts.backdrop_stale(dict(m, format=2), 55), "")
+        # fade: alpha is full inside the airspace and gone well outside it
+        cfg = cfg_for(airspace="central_coast")
+        sim, _ = build(cfg)
+        pygame.display.set_mode((1280, 800))
+        ui = UI(sim, cfg, None)
+        rad = sim.airspace.radius
+        img = pygame.Surface((400, 400), pygame.SRCALPHA, 32)
+        img.fill((50, 150, 50, 255))
+        ui._fade_edges(img, rad * 3.2)
+        k = 400 / (2 * rad * 3.2)
+        at = lambda nm: img.get_at((int(200 + nm * k), 200)).a  # noqa: E731
+        try:
+            import numpy  # noqa: F401
+            has_np = True
+        except ImportError:
+            has_np = False
+        check("chart fades just past the airspace ring", not has_np or at(0) == 255 and at(rad) == 255 and at(rad * 1.6) == 0
+              and 0 < at(rad * 1.3) < 255, f"{at(0)} {at(rad)} {at(rad * 1.3)} {at(rad * 1.6)}")
+        # touch keyboard (Windows only; a stand-in here)
+        calls = []
+        real = (osk.supported, osk.show, osk.hide)
+        osk.supported = lambda: True
+        osk.show = lambda done=None: (calls.append("show"), done and done(True, ""))
+        osk.hide = lambda done=None: calls.append("hide")
+        try:
+            ui.draw()
+            f = ui.cmd_field
+            ui.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(f.x + 50, f.centery), touch=True))
+            check("finger on the command box opens the touch keyboard", calls == ["show"] and ui.osk_open, str(calls))
+            ui.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(f.x + 50, f.centery), touch=False))
+            check("a mouse click doesn't", calls == ["show"], str(calls))
+            ui.draw()
+            kb = [r for r, cb in ui.buttons if getattr(cb, "__name__", "") == "toggle_keyboard"]
+            ui.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=kb[0].center, touch=False))
+            check("keyboard button closes it", calls == ["show", "hide"] and not ui.osk_open, str(calls))
+        finally:
+            osk.supported, osk.show, osk.hide = real
+        check("no touch keyboard calls off Windows", osk.is_open() is None or os.name == "nt", "")
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        check("chart edges / touch keyboard", False, "crashed")
+
+
 if __name__ == "__main__":
     test_sectors()
     test_lessons()
@@ -540,6 +605,7 @@ if __name__ == "__main__":
     test_v15_chart()
     test_v15_voice()
     test_v15_screens()
+    test_v151()
     print()
     if FAILS:
         print(f"{len(FAILS)} FAILED: {', '.join(FAILS)}")

@@ -545,6 +545,8 @@ def settings_tabs(cfg, hooks):
         ]),
         ("Maps & FAA data", [
             Row("chart_override", "Chart backdrop (FAA sectional)", choices=_chart_choices(cfg)),
+            Row("chart_edge", "Chart beyond your airspace", choices=options.CHART_EDGE,
+                desc="'join' rebuilds the chart the next time you play (needs internet)"),
             Row("chart_dl", "Download the chart now", "action", action=chart, value_text=lambda c: "Download",
                 desc="also happens by itself the first time you switch the chart layer on"),
             Row("faa_dl", "Real fixes and procedures (FAA CIFP)", "action", action=faa,

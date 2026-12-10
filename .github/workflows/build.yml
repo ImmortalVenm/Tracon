@@ -42,6 +42,20 @@ jobs:
       - name: Speech -> command
         run: python tests/voice_e2e.py
 
+  chart:
+    # Real FAA sectional: printed margin trimmed, fade / join neighbours. Thumbnails go to the log.
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt rasterio numpy
+      - name: Build and render the Central Coast chart
+        run: python tests/chart_real.py
+      - name: Colour probe (legend vs ocean vs land)
+        run: python tests/chart_probe.py
+
   windows:
     needs: test
     runs-on: windows-latest
@@ -64,6 +78,8 @@ jobs:
         run: |
           $p = Start-Process dist\TRACON2026\TRACON2026.exe -ArgumentList "--test","120" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Write-Error "packaged self-test failed ($($p.ExitCode))"; exit 1 }
+      - name: Touch keyboard code runs on Windows
+        run: python -c "from tracon import osk; print('touch keyboard open:', osk.is_open())"
       - name: Packaged add-on check (chart, voice, microphone)
         shell: pwsh
         run: |

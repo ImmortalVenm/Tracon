@@ -130,11 +130,14 @@ class UI:
             m = load_backdrop(sim.airspace.center)
             if m:
                 self.chart = self._load_chart(m)
-                stale = backdrop_stale(m, sim.airspace.radius)
+                stale = backdrop_stale(m, sim.airspace.radius, cfg.get("chart_edge", "fade") == "join")
         except Exception:  # noqa: BLE001 - backdrop is optional
             self.chart = None
         pygame.key.start_text_input()
         pygame.key.set_repeat(350, 35)
+        # Windows touch keyboard (tablet mode): opened by tapping the command box or its keyboard button.
+        self.cmd_field = pygame.Rect(0, 0, 0, 0)
+        self.osk_open, self._osk_check = False, 0.0
         # Voice commands (hold V). The model loads in the background if it's already downloaded.
         self.listener, self._ptt_t0, self.voice_note = None, None, None
         if cfg.get("voice_commands", True):
@@ -233,11 +236,34 @@ class UI:
         if name == "real":
             self.cfg["show_real_marker"] = self.layers["real"]
 
-    @staticmethod
-    def _load_chart(m):
-        """Chart layers as [(surface, half_nm), ...], widest first."""
+    def _load_chart(self, m):
+        """Chart layers as [(surface, half_nm), ...], widest first. With "chart_edge": "fade" (the default)
+        the chart fades into the dark scope just outside the airspace ring, like a radar video map,
+        so its paper edges never show."""
         from .charts import backdrop_layers
-        return [(pygame.image.load(p).convert_alpha(), h) for p, h in backdrop_layers(m)] or None
+        out = []
+        for p, h in backdrop_layers(m):
+            img = pygame.image.load(p).convert_alpha()
+            if self.cfg.get("chart_edge", "fade") == "fade":
+                self._fade_edges(img, h)
+            out.append((img, h))
+        return out or None
+
+    def _fade_edges(self, img, half_nm):
+        """Multiply the chart's alpha by a soft ring: full inside 1.1x the airspace radius, gone by 1.5x."""
+        try:
+            import numpy as np                   # comes with the chart add-on (rasterio needs it)
+        except ImportError:
+            return
+        rad = self.sim.airspace.radius
+        w = img.get_width()
+        nm = (np.arange(w) + 0.5) / w * 2 * half_nm - half_nm
+        d = np.hypot(nm[:, None], nm[None, :])               # NM from the centre, indexed [x, y]
+        f = np.clip((rad * 1.5 - d) / (rad * 0.4), 0.0, 1.0)
+        f = f * f * (3 - 2 * f)                              # smooth start and finish
+        a = pygame.surfarray.pixels_alpha(img)
+        a[...] = (a * f).astype(np.uint8)
+        del a
 
     def fetch_chart(self, rebuild=False):
         """First time the chart layer is switched on: download the airport's sectional in the background."""
@@ -253,8 +279,10 @@ class UI:
         if name is None:
             sim.say("No FAA sectional chart covers this airport", "yellow")
             return
+        join = self.cfg.get("chart_edge", "fade") == "join"
         if rebuild:
-            sim.say("Updating the chart backdrop so it fills the scope when zoomed out...", "cyan")
+            sim.say("Updating the chart backdrop (trimming its printed margin"
+                    + (", joining the neighbouring charts" if join else "") + ")...", "cyan")
         else:
             sim.say(f"Downloading the {name} sectional for the backdrop - it appears when ready", "cyan")
         import threading
@@ -262,7 +290,7 @@ class UI:
         def job():
             try:
                 charts.make_for(sim.airspace.center, sim.airspace.radius,
-                                self.cfg.get("chart_override", ""), progress=lambda m: None)
+                                self.cfg.get("chart_override", ""), progress=lambda m: None, join=join)
                 self._chart_ready = True
             except Exception as e:  # noqa: BLE001
                 self._chart_error = str(e)[:90]
@@ -398,6 +426,9 @@ class UI:
                 else:
                     self.strip_scroll = max(0, self.strip_scroll - ev.y * 40)
         elif ev.type == pygame.MOUSEBUTTONDOWN:
+            if ev.button == 1 and getattr(ev, "touch", False) and self.cmd_field.collidepoint(ev.pos):
+                self.open_keyboard()                     # a finger on the command box: bring up the keyboard
+                return
             if ev.button == 1:
                 for rect, cb in reversed(self.buttons):
                     if rect.collidepoint(ev.pos):
@@ -567,6 +598,7 @@ class UI:
         self.buttons = []
         self._poll_chart()
         self.poll_voice()
+        self.poll_keyboard()
         r = self.scope_rect()
         scr.blit(S.radial_bg(r.size), r.topleft)
         scr.set_clip(r)
@@ -581,6 +613,8 @@ class UI:
         self.draw_rail()
         self.draw_panel()
         self.draw_cmd()
+        if self.osk_open:
+            self.draw_typing_mirror()
         if self.show_help:
             self.draw_help()
         if self.sim.over:
@@ -773,6 +807,55 @@ class UI:
         self.zoom = max(ZOOM_MIN, min(ZOOM_MAX, self.zoom * f))
 
     # ----------------------------------------------------------------- scope
+    # ----------------------------------------------------------------- touch keyboard
+    def open_keyboard(self):
+        from . import osk
+
+        def done(ok, err):
+            self.osk_open = ok
+            self._osk_check = time.time()
+            if not ok:
+                self.sim.say(f"Couldn't open the touch keyboard ({err}) - use the keyboard icon on the taskbar",
+                             "yellow")
+        osk.show(done)
+
+    def toggle_keyboard(self):
+        from . import osk
+        if self.osk_open:
+            self.osk_open = False
+            osk.hide()
+        else:
+            self.open_keyboard()
+
+    def poll_keyboard(self):
+        """While we think the keyboard is up, ask Windows now and then (the player can close it themselves)."""
+        if not self.osk_open or time.time() - self._osk_check < 1.5:
+            return
+        self._osk_check = time.time()
+        from . import osk
+
+        def job():
+            if osk.is_open() is False:
+                self.osk_open = False
+        import threading
+        threading.Thread(target=job, daemon=True).start()
+
+    def draw_typing_mirror(self):
+        """The touch keyboard covers the bottom of the screen, command box included: show what's being typed
+        at the top of the scope while it's up."""
+        r = self.scope_rect()
+        box = pygame.Rect(0, 0, min(640, r.w - 40), 44)
+        box.midtop = (r.centerx, r.top + 12)
+        S.rrect(self.screen, box, S.FIELD, S.ACCENT, 10)
+        cursor = "▏" if int(time.time() * 2) % 2 else " "
+        shown = S.fit(self.text, box.w - 60, 16, mono=True) if self.text else ""
+        x = S.text(self.screen, "›", (box.x + 14, box.centery), S.ACCENT, 18, mono=True, anchor="midleft").right + 8
+        if shown:
+            S.text(self.screen, shown + cursor, (x, box.centery), S.TEXT, 16, mono=True, anchor="midleft")
+        else:
+            S.text(self.screen, cursor + " type a command, then Enter", (x, box.centery), S.FAINT, 14,
+                   anchor="midleft")
+
     # ----------------------------------------------------------------- voice
     def ptt_press(self):
         """V went down: start recording straight away so the first word isn't lost."""
@@ -1892,7 +1975,15 @@ class UI:
         pygame.draw.line(scr, S.LINE, r.topleft, r.topright)
         right_w = min(PANEL_W, self.panel_w()) - 20
         field = pygame.Rect(16, r.y + 8, w - 32 - right_w - 14, 36)
+        self.cmd_field = field
         S.rrect(scr, field, S.FIELD, S.FIELD_LINE, 9)
+        from . import osk
+        if osk.supported():
+            kb = pygame.Rect(field.right - 40, field.y + 4, 34, field.h - 8)
+            S.rrect(scr, kb, S.ACCENT if self.osk_open else S.CHIP, S.CHIP_LINE, 6)
+            S.icon(scr, "keyboard", kb.center, S.ACCENT_DK if self.osk_open else S.TEXT2, 16)
+            self.buttons.append((kb, self.toggle_keyboard))
+            field = pygame.Rect(field.x, field.y, field.w - 44, field.h)     # text and hints stop before it
         S.text(scr, "›", (field.x + 12, field.centery), S.ACCENT, 16, mono=True, anchor="midleft")
         sel = sim.selected
         cursor = "▏" if int(time.time() * 2) % 2 else " "
